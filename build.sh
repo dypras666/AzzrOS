@@ -36,7 +36,7 @@ fi
 # Programs that every image has from the start, as packages: the App Store, through which all others come.
 programs=()
 for f in build/programs/*.deb; do [ -f "$f" ] && programs+=(--program "$f"); done
-[ ${#programs[@]} -gt 0 ] || echo "note: build/programs has no packages, so this image has no App Store (see README.md)" >&2
+[ ${#programs[@]} -gt 0 ] || echo "note: build/programs has no packages, so this image has no App Store (see the wiki, Programs)" >&2
 
 CARGO_TARGET_DIR=target/cross cargo build --release -p os --target aarch64-unknown-linux-musl &
 a=$!
