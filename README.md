@@ -53,6 +53,20 @@ passwd                              # change your own password
 - On an installation from before there were accounts, the existing files go to the first account.
 - A forgotten password can only be replaced by another administrator, with `sudo passwd NAME`.
 
+## Automatic lock and screen saver
+
+After 10 minutes without input the screen saver starts and the screen is locked. Settings > Lock Screen changes the time (1 to 60 minutes), the screen saver, and whether to lock.
+
+| Screen saver | What it does | Measured in QEMU |
+|---|---|---|
+| Clock | The time on black, in another place every minute so that nothing burns in | 2 to 8 ms of processor time and 1 wake-up in 62 s |
+| Screen Off | Stops the video signal, so that the monitor goes to sleep. In a virtual machine the screen only turns black | No processor time and no wake-ups in 20 s |
+| None | The desktop or the lock screen stays visible | 20 to 75 ms and 49 wake-ups in 20 s |
+
+- Clock and Screen Off use no extra memory. While either is on, the desktop paints nothing else and the programs in it are not asked for updates; they do go on running.
+- The key or click that ends it does nothing else.
+- Switching a monitor off and on again was tried with QEMU's display driver only, not with a real monitor.
+
 ## Languages
 
 Indonesian (the default), English, Malay, Spanish, French and German, under Settings > Language. The command-line tools speak English only.
@@ -123,7 +137,7 @@ The first start stretches the data partition to the end of the disk and formats 
 ```bash
 cargo test --release            # SHOTS=dir keeps pictures of the desktop
 cargo test -p desktop           # debug build: also checks that button texts fit
-python3 tests/vm.py dir         # boots three machines in QEMU at once; needs a test image, see the top of the file
+python3 tests/vm.py dir         # boots five machines in QEMU at once; needs a test image, see the top of the file
 python3 tests/vm.py dir kernel  # kernel update, fallback and rollback; downloads about 90 MB
 python3 tests/update.py build/kernel-*    # system updates: broken connection, power cut, kernel panic, dead desktop
 ```

@@ -1,5 +1,5 @@
 //! Windows, menu bar, dock, launcher, and the compositor that puts them on screen.
-use crate::{app::*, apps, gate::{explain, Gate, Out, System}, gfx::*, icons, lang, wallpaper};
+use crate::{app::*, apps, gate::{explain, Gate, Out, System}, gfx::*, icons, lang, saver::{Kind, Saver}, wallpaper};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -62,6 +62,9 @@ pub struct Desktop {
     last_tick: Instant,
     /// The wizard, login or lock screen. While there is one, nothing else is shown or gets any input.
     gate: Option<Gate>,
+    /// On the screen instead of everything else while nobody is there.
+    saver: Option<Saver>,
+    pub last_input: Instant,
     sys: Option<Arc<dyn System>>,
     /// What happened to an update at this start; shown to the first who logs in.
     pub news: Option<String>,
@@ -85,7 +88,7 @@ impl Desktop {
             w, h, frame: Canvas::new(w, h), wall: wallpaper::draw(settings.wallpaper, w, h), wins: vec![], next_id: 1, dirty: rect(0, 0, w, h),
             settings, clipboard: String::new(), mouse: (w / 2, h / 2), mods: Mods::default(), drag: Drag::None, last_down: (now, -99, -99, 0),
             hovered: None, dock_hot: false, menu: None, launcher: None, confirm: None, toasts: vec![], clock: String::new(), last_tick: now,
-            gate: None, sys: None, news: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
+            gate: None, saver: None, last_input: now, sys: None, news: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
         };
         d.clock = d.clock_text();
         d
@@ -116,6 +119,7 @@ impl Desktop {
             self.wins[i].restore = self.wins[i].restore.map(keep);
             self.place(i, new);
         }
+        if let Some(s) = &mut self.saver { *s = Saver::new(s.off(), self.frame.bounds()) }
         self.redraw_all();
     }
 
@@ -127,8 +131,8 @@ impl Desktop {
     fn work_area(&self) -> Rect { rect(0, BAR_H, self.w, self.h - BAR_H) }
 
     fn clock_text(&self) -> String {
-        let (_, mo, d, h, m, wd) = civil(now_secs() + self.settings.utc_offset as i64 * 3600);
-        format!("{} {} {}  {}", lang::day(wd as usize), d, lang::month(mo as usize - 1), lang::time(h, m))
+        let (time, date) = lang::now(self.settings.utc_offset);
+        format!("{date}  {time}")
     }
 
     // ---- windows -------------------------------------------------------------------------
@@ -280,6 +284,11 @@ impl Desktop {
         if let Some(u) = auto { self.gate_out(Out::Enter(u, None)) }
     }
 
+    /// Go on as `user`, who has logged in already.
+    pub fn use_accounts(&mut self, sys: Arc<dyn System>, user: &str) { (self.sys, self.user) = (Some(sys), user.into()) }
+    /// The wizard, the login screen or the lock is in front.
+    pub fn locked(&self) -> bool { self.gate.is_some() }
+
     /// Ask for the password before anything on the screen can be seen or used again.
     pub fn lock(&mut self) {
         let Some(sys) = self.sys.clone().filter(|_| self.gate.is_none()) else { return };
@@ -288,6 +297,27 @@ impl Desktop {
         self.gate = Some(Gate::lock(sys, self.settings.clone(), &self.user));
         self.damage_all();
     }
+
+    /// Nobody has been here for a while: lock the screen and start the screen saver, whichever of them is on.
+    fn rest(&mut self) {
+        if self.settings.autolock { self.lock() }
+        if self.settings.saver == Kind::Never { return }
+        self.close_menu();
+        self.drag = Drag::None;
+        self.saver = Some(Saver::new(self.settings.saver == Kind::Off, self.frame.bounds()));
+    }
+
+    /// Somebody is here. True if this has only brought the screen back; the key or click must then do nothing else.
+    pub fn touch(&mut self) -> bool {
+        self.last_input = Instant::now();
+        if self.saver.take().is_none() { return false }
+        self.redraw_all();
+        true
+    }
+    /// The screen saver is on, and there is no pointer.
+    pub fn resting(&self) -> bool { self.saver.is_some() }
+    /// The screen itself can be switched off.
+    pub fn screen_off(&self) -> bool { self.saver.as_ref().is_some_and(|s| s.off()) }
 
     fn gate_out(&mut self, o: Out) {
         match o {
@@ -498,9 +528,10 @@ impl Desktop {
 
     // ---- input ---------------------------------------------------------------------------
 
-    pub fn set_mods(&mut self, m: Mods) { self.mods = m }
+    pub fn set_mods(&mut self, m: Mods) { if m != self.mods { self.mods = m; self.touch(); } }
 
     pub fn key(&mut self, key: Key) {
+        if self.touch() { return }
         let mods = self.mods;
         if let Some(g) = &mut self.gate { let o = g.key(key, mods, self.w, self.h); return self.gate_out(o) }
         if self.confirm.is_some() {
@@ -568,7 +599,7 @@ impl Desktop {
         let (x, y) = (x.clamp(0, self.w - 1), y.clamp(0, self.h - 1));
         if (x, y) == self.mouse { return }
         self.mouse = (x, y);
-        if self.gate.is_some() { return }
+        if self.touch() || self.gate.is_some() { return }
         match self.drag {
             Drag::Move { id, dx, dy } => {
                 let Some(i) = self.index(id) else { return };
@@ -620,6 +651,7 @@ impl Desktop {
     }
 
     pub fn button(&mut self, down: bool, right: bool) {
+        if self.touch() { return }
         let (x, y) = self.mouse;
         if let Some(g) = &mut self.gate { if down { let o = g.click(x, y, self.w, self.h); self.gate_out(o) } return }
         if !down {
@@ -706,7 +738,7 @@ impl Desktop {
 
     pub fn wheel(&mut self, dy: i32) {
         let (x, y) = self.mouse;
-        if self.gate.is_some() || self.launcher.is_some() || self.confirm.is_some() || self.menu.is_some() { return }
+        if self.touch() || self.gate.is_some() || self.launcher.is_some() || self.confirm.is_some() || self.menu.is_some() { return }
         if let Some(i) = self.window_at(x, y) {
             let (id, r) = (self.wins[i].id, self.wins[i].rect);
             self.with_app(id, |a, cx| a.event(Event::Wheel { x: x - r.x, y: y - r.y - TITLE_H, dy }, cx));
@@ -717,10 +749,15 @@ impl Desktop {
 
     pub fn fds(&self) -> Vec<(u32, i32)> { self.wins.iter().filter_map(|w| Some((w.id, w.app.fd()?))).collect() }
     pub fn readable(&mut self, id: u32) { self.with_app(id, |a, cx| a.readable(cx)) }
-    pub fn busy(&self) -> bool { if let Some(g) = &self.gate { return !self.dirty.is_empty() || g.working() } !self.dirty.is_empty() || self.wins.iter().any(|w| w.motion.is_some() || (w.stale && !w.minimized)) }
+    /// How long to wait for input when not busy, in milliseconds as for `poll`.
+    pub fn wait(&self) -> i32 { self.saver.as_ref().map_or(400, |s| s.wait()) }
+    pub fn busy(&self) -> bool { if let Some(s) = &self.saver { return s.stale() } if let Some(g) = &self.gate { return !self.dirty.is_empty() || g.working() } !self.dirty.is_empty() || self.wins.iter().any(|w| w.motion.is_some() || (w.stale && !w.minimized)) }
 
     pub fn tick(&mut self) {
         let now = Instant::now();
+        if self.saver.is_none() && now - self.last_input >= Duration::from_secs(self.settings.idle as u64 * 60) && !self.gate.as_ref().is_some_and(|g| g.working()) { self.rest() }
+        // Nobody can see what the programs or the clock in the bar would change.
+        if let Some(s) = &mut self.saver { return s.tick(lang::now(self.settings.utc_offset)) }
         if let Some(g) = &mut self.gate { let o = g.tick(); self.gate_out(o) }
         let n = self.toasts.len();
         self.toasts.retain(|t| now < t.1);
@@ -757,6 +794,7 @@ impl Desktop {
 
     /// Redraw whatever changed into `frame`; returns the part that is different.
     pub fn render(&mut self) -> Option<Rect> {
+        if let Some(s) = &mut self.saver { return s.draw(&mut self.frame) }
         if let Some(g) = &mut self.gate {
             let d = std::mem::take(&mut self.dirty);
             if d.is_empty() { return None }

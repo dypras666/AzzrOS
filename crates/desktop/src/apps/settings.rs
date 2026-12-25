@@ -1,12 +1,13 @@
 use super::update::Updates;
 use super::users::Users;
-use crate::{app::*, gfx::*, lang::LANGS, wallpaper};
+use crate::{app::*, field::check_box, gfx::*, lang::LANGS, saver, wallpaper};
 
 #[derive(Default)]
 pub struct SettingsApp { w: i32, page: usize, thumbs: Vec<Canvas>, net: Vec<(String, String)>, updates: Updates, users: Users }
-const PAGES: [&str; 7] = ["Tampilan", "Latar Belakang", "Waktu", "Jaringan", "Bahasa", "Pembaruan", "Pengguna"];
+const PAGES: [&str; 8] = ["Tampilan", "Latar Belakang", "Waktu", "Jaringan", "Bahasa", "Pembaruan", "Pengguna", "Layar Kunci"];
 const UPDATES: usize = 5;
 const USERS: usize = 6;
+const LOCK: usize = 7;
 
 pub const SIDE: i32 = 176;
 
@@ -15,6 +16,8 @@ fn swatch(i: i32) -> Rect { rect(SIDE + 28 + i * 44, 172, 30, 30) }
 fn thumb(i: i32) -> Rect { rect(SIDE + 28 + (i % 2) * 200, 70 + (i / 2) * 150, 184, 115) }
 fn tongue(i: i32) -> Rect { rect(SIDE + 28 + (i % 2) * 200, 74 + (i / 2) * 46, 188, 36) }
 fn step(i: i32) -> Rect { rect(SIDE + 28 + i * 152, 80, 40, 34) }
+fn idle(i: i32) -> Rect { step(i).offset(0, 12) }
+fn kind(i: i32) -> Rect { rect(SIDE + 28 + i * 140, 174, 128, 34) }
 
 /// Interface names and IPv4 addresses.
 fn addresses() -> Vec<(String, String)> {
@@ -79,6 +82,15 @@ impl App for SettingsApp {
             }
             4 => for (i, l) in LANGS.iter().enumerate() { button(c, tongue(i as i32), l.1, i == s.lang) },
             USERS => self.users.draw(c, x),
+            LOCK => {
+                c.text(x, 66, Face::Ui, 13.0, t.dim, tr("Bila tidak dipakai selama"));
+                button(c, idle(0), "−", false);
+                button(c, idle(1), "+", false);
+                c.text_center(rect(idle(0).right(), idle(0).y, 112, 34), Face::Bold, 15.0, t.text, &trf("{} menit", s.idle));
+                c.text(x, 148, Face::Ui, 13.0, t.dim, tr("Screensaver"));
+                for (i, k) in saver::KINDS.iter().enumerate() { button(c, kind(i as i32), tr(k.2), k.0 == s.saver) }
+                check_box(c, rect(x, 236, c.w - x - 28, 38), s.autolock, tr("Kunci otomatis, lalu minta kata sandi"));
+            }
             UPDATES => self.updates.draw(c, s.utc_offset),
             _ => {
                 if self.net.is_empty() { c.text(x, 74, Face::Ui, 13.0, t.dim, tr("Belum tersambung. Colokkan kabel LAN.")); }
@@ -110,6 +122,12 @@ impl App for SettingsApp {
             1 => if let Some(i) = pick(wallpaper::NAMES.len() as i32, thumb) { cx.settings.wallpaper = i as usize },
             2 => if let Some(i) = pick(2, step) { cx.settings.utc_offset = (cx.settings.utc_offset + 2 * i - 1).clamp(-12, 14) },
             4 => if let Some(i) = pick(LANGS.len() as i32, tongue) { cx.settings.lang = i as usize },
+            LOCK => {
+                let s = &mut *cx.settings;
+                match pick(2, idle) { Some(0) => s.idle = IDLE.into_iter().rev().find(|m| *m < s.idle).unwrap_or(s.idle), Some(_) => s.idle = IDLE.into_iter().find(|m| *m > s.idle).unwrap_or(s.idle), None => {} }
+                if let Some(i) = pick(saver::KINDS.len() as i32, kind) { s.saver = saver::KINDS[i as usize].0 }
+                if rect(SIDE + 28, 230, self.w - SIDE - 56, 44).contains(x, y) { s.autolock = !s.autolock }
+            }
             USERS => { self.users.click(x, y, SIDE + 28, self.w - SIDE - 56); }
             UPDATES => self.updates.click(x, y, self.w, cx),
             _ => {}

@@ -8,5 +8,6 @@ pub mod icons;
 pub mod lang;
 #[cfg(target_os = "linux")]
 pub mod linux;
+pub mod saver;
 pub mod wallpaper;
 pub mod wm;

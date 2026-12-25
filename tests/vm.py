@@ -3,8 +3,8 @@
 That image is the normal one plus a serial console:
   ./build.sh vm "loglevel=4 console=tty0 console=ttyAMA0 panic=10" && mv build/amrbianos-vm.img build/amrbianos-test.img
 Pictures go to the directory given as the first argument. After it, name scenarios to run only those: fresh, session,
-upgrade, and kernel, which is left out otherwise because it downloads about 90 MB. They run at the same time, half a
-gigabyte of memory each; on a busy computer name one or two."""
+upgrade, clock and off (the two screen savers), and kernel, which is left out otherwise because it downloads about
+90 MB. They run at the same time, half a gigabyte of memory each; on a busy computer name one or two."""
 import json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -119,6 +119,17 @@ class VM:
         s.sendall(struct.pack(">BxHii", 2, 2, 0, -308))
         s.sendall(struct.pack(">BxHHBxIHHHHI", 251, w, h, 1, 0, 0, 0, w, h, 0))
         self.vnc = s, f  # the size is dropped again if the viewer leaves
+
+    def desktop(self):
+        return re.search(r"(\d+) .*/amros desktop", self.sh("ps | grep 'amros desktop'")[1])[1]
+
+    def cost(self, pid, secs):
+        """What a process uses in so many seconds: milliseconds of processor time, how often it wakes up, and kB of memory more than before."""
+        def read():
+            o = self.sh(f"cat /proc/{pid}/schedstat /proc/{pid}/status")[1]
+            return int(o.split()[0]) / 1e6, int(re.search(r"\nvoluntary_ctxt_switches:\s+(\d+)", o)[1]), int(re.search(r"VmRSS:\s+(\d+)", o)[1])
+        a = read(); time.sleep(secs); b = read()
+        return tuple(y - x for x, y in zip(a, b))
 
     def shot(self, name):
         time.sleep(0.5)
@@ -280,6 +291,33 @@ def session(dir):
         vm.p.kill()
 
 
+def left_alone(dir, saver="clock"):
+    """Nobody touches the computer for a minute: it locks itself, and what is on the screen then costs next to nothing."""
+    vm = VM(dir)
+    try:
+        vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+        vm.sh(f"mkdir -p /home/budi/.config; echo idle_minutes=1 > /home/budi/.config/desktop.conf; echo screensaver={saver} >> /home/budi/.config/desktop.conf")
+        at = len(vm.log); vm.sh("kill " + vm.desktop())
+        vm.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(1); vm.type("rahasia\n"); time.sleep(2)
+        pid = vm.desktop()
+        vm.click(W // 2 - 169 + 58 + 25, H - 45); time.sleep(0.8); vm.type("id\n"); t = time.time()
+        time.sleep(5); ms, wakes, _ = vm.cost(pid, 20); print(f"      {saver}: the desktop in 20 s before: {ms:.1f} ms, {wakes} wake-ups")
+        time.sleep(max(0, 62 - (time.time() - t))); vm.shot(f"vm-rest-{saver}")
+        secs = 62 if saver == "clock" else 20  # the clock changes once in that time
+        ms, wakes, kb = vm.cost(pid, secs); vm.shot(f"vm-rest-{saver}-later")
+        check(ms < 40 and wakes < 10 and kb < 100, f"{saver}: a computer that is left alone sleeps", f"in {secs} s: {ms:.1f} ms, {wakes} wake-ups, {kb:+} kB")
+        # The key that brings the screen back is not part of the password.
+        vm.key("x"); vm.shot(f"vm-rest-{saver}-back"); vm.type("rahasia\n"); time.sleep(1.5); vm.type("touch terbuka\n"); time.sleep(0.5)
+        check("terbuka" in vm.sh("ls /home/budi")[1], f"{saver}: it was locked, and opens with the password"); vm.shot(f"vm-rest-{saver}-open")
+        vm.poweroff()
+    finally:
+        vm.p.kill()
+
+
+def screen_off(dir):
+    left_alone(dir, "off")
+
+
 def upgrade(dir):
     """A computer from before there were accounts, whose files lay in /data/home itself."""
     vm = VM(dir)
@@ -392,7 +430,7 @@ def scenario(f):
     return run, None
 
 
-SCENARIOS = {"fresh": fresh, "session": session, "upgrade": upgrade, "kernel": kernel_updates}
-together(*(scenario(SCENARIOS[n]) for n in sys.argv[2:] or ("fresh", "session", "upgrade")))
+SCENARIOS = {"fresh": fresh, "session": session, "upgrade": upgrade, "clock": left_alone, "off": screen_off, "kernel": kernel_updates}
+together(*(scenario(SCENARIOS[n]) for n in sys.argv[2:] or ("fresh", "session", "upgrade", "clock", "off")))
 print("pictures in", OUT)
 sys.exit(failed)

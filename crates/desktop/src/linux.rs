@@ -40,7 +40,7 @@ struct Fb { id: u32, w: u32, h: u32, pitch: u32, bpp: u32, depth: u32, handle: u
 #[repr(C)] #[derive(Default)]
 struct Dirty { fb: u32, flags: u32, color: u32, n: u32, clips: u64 }
 
-struct Screen { w: i32, h: i32, stride: usize, mem: *mut u32, len: usize, dev: File, fb: Option<u32>, handle: u32, conn: u32, virt: bool, native: (u16, u16) }
+struct Screen { w: i32, h: i32, stride: usize, mem: *mut u32, len: usize, dev: File, fb: Option<u32>, handle: u32, crtc: u32, mode: Mode, conn: u32, virt: bool, native: (u16, u16) }
 
 impl Drop for Screen {
     fn drop(&mut self) {
@@ -119,9 +119,9 @@ impl Screen {
             let mut m = MapDumb { handle: d.handle, ..Default::default() };
             ioctl(&dev, drm::<MapDumb>(0xB3), &mut m)?;
             let mem = map(&dev, d.size as usize, m.offset as i64)?;
-            let mut set = Crtc { conns: &id as *const u32 as u64, n_conns: 1, id: crtc, fb: fb.id, valid: 1, mode, ..Default::default() };
-            ioctl(&dev, drm::<Crtc>(0xA2), &mut set)?;
-            return Ok(Screen { w: w as i32, h: h as i32, stride: d.pitch as usize / 4, mem, len: d.size as usize, dev, fb: Some(fb.id), handle: d.handle, conn: id, virt, native: own.map_or((0, 0), |m| (m.w, m.h)) });
+            let s = Screen { w: w as i32, h: h as i32, stride: d.pitch as usize / 4, mem, len: d.size as usize, dev, fb: Some(fb.id), handle: d.handle, crtc, mode, conn: id, virt, native: own.map_or((0, 0), |m| (m.w, m.h)) };
+            s.power(true)?;
+            return Ok(s);
         }
         Err(none("no display is connected"))
     }
@@ -136,13 +136,21 @@ impl Screen {
         let u = |o: usize| u32::from_ne_bytes([fix[o], fix[o + 1], fix[o + 2], fix[o + 3]]);
         let (w, h, bpp, len, line) = (var[0], var[1], var[6], u(24), u(48));
         if bpp != 32 || w == 0 || line < w * 4 || (len as u64) < line as u64 * h as u64 { return Err(io::Error::new(io::ErrorKind::Unsupported, format!("framebuffer {w}x{h} at {bpp} bpp"))) }
-        Ok(Screen { w: w as i32, h: h as i32, stride: line as usize / 4, mem: map(&dev, len as usize, 0)?, len: len as usize, dev, fb: None, handle: 0, conn: 0, virt: false, native: (0, 0) })
+        Ok(Screen { w: w as i32, h: h as i32, stride: line as usize / 4, mem: map(&dev, len as usize, 0)?, len: len as usize, dev, fb: None, handle: 0, crtc: 0, mode: Mode::default(), conn: 0, virt: false, native: (0, 0) })
     }
 
     fn open() -> io::Result<Screen> {
         let mut last = io::Error::new(io::ErrorKind::NotFound, "no display device");
         for i in 0..4 { match Screen::drm(&format!("/dev/dri/card{i}")) { Ok(s) => return Ok(s), Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {} Err(e) => last = e } }
         Err(last)
+    }
+
+    /// Show the picture, or stop sending one so that the monitor goes to sleep.
+    fn power(&self, on: bool) -> io::Result<()> {
+        let Some(fb) = self.fb else { return Ok(()) };
+        let mut set = Crtc { id: self.crtc, ..Default::default() };
+        if on { set = Crtc { conns: &self.conn as *const u32 as u64, n_conns: 1, fb, valid: 1, mode: self.mode, ..set } }
+        ioctl(&self.dev, drm::<Crtc>(0xA2), &mut set)
     }
 
     /// A new screen if the virtual machine's window has changed size. Real monitors are not asked:
@@ -327,10 +335,12 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
     let mut shown = (mx as i32, my as i32);
     let mut held: HashSet<u16> = HashSet::new();
     let (mut caps, mut num) = (false, true);
+    // The key that ended the screen saver, and whether the screen is switched off.
+    let (mut woke, mut dark) = (0, false);
     let mut last_frame = Instant::now();
     let mut last_size = Instant::now();
     loop {
-        if last_size.elapsed() > Duration::from_millis(500) {
+        if last_size.elapsed() > Duration::from_millis(500) && !d.resting() {
             last_size = Instant::now();
             if let Some(s) = screen.changed() {
                 mx *= s.w as f32 / screen.w as f32;
@@ -343,7 +353,7 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
         while let Some(f) = receive(&input) { devs.push(Device::new(f)) }
         let wins = d.fds();
         let mut fds: Vec<libc::pollfd> = devs.iter().map(|d| d.file.as_raw_fd()).chain([input.as_raw_fd()]).chain(wins.iter().map(|w| w.1)).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
-        let wait = if d.busy() { 15u64.saturating_sub(last_frame.elapsed().as_millis() as u64) as i32 } else { 400 };
+        let wait = if d.busy() { 15u64.saturating_sub(last_frame.elapsed().as_millis() as u64) as i32 } else { d.wait() };
         unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, wait) };
 
         let mut gone = vec![];
@@ -369,10 +379,12 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
                         (3, 0) => mx = scale(dev.x, screen.w).unwrap_or(mx), (3, 1) => my = scale(dev.y, screen.h).unwrap_or(my),
                         (1, 0x110 | 0x111 | 0x14a) if e.value < 2 => { d.pointer(mx as i32, my as i32); d.button(e.value == 1, e.code == 0x111) }
                         (1, code) if code < 0x100 => {
-                            if e.value == 1 { held.insert(code); } else if e.value == 0 { held.remove(&code); }
+                            if e.value == 1 { held.insert(code); if d.touch() { woke = code } } else if e.value == 0 { held.remove(&code); }
                             let h = |c: &[u16]| c.iter().any(|c| held.contains(c));
                             let m = Mods { shift: h(&[42, 54]), ctrl: h(&[29, 97]), cmd: h(&[125, 126, 56, 100]) };
                             d.set_mods(m);
+                            // It does nothing else, however long it is held.
+                            if code == woke { if e.value == 0 { woke = 0 } continue }
                             if code == 58 && e.value == 1 { caps = !caps }
                             if code == 69 && e.value == 1 { num = !num }
                             if e.value > 0 { if let Some(k) = keymap(code, m.shift, caps, num) { d.key(k) } }
@@ -386,7 +398,12 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
         for (w, p) in wins.iter().zip(&fds[fds.len() - wins.len()..]) { if p.revents != 0 { d.readable(w.0) } }
         d.tick();
 
-        let at = (mx as i32, my as i32);
+        // A virtual screen stays on, for its window would only show a message; it is black anyway.
+        let off = d.screen_off() && !screen.virt;
+        // On again before painting: until then the monitor shows the black that was left there, not what is behind the lock.
+        if off != dark { match screen.power(!off) { Ok(()) => dark = off, Err(e) => eprintln!("desktop: cannot switch the screen {}: {e}", if off { "off" } else { "on" }) } }
+
+        let at = if d.resting() { (-99, -99) } else { (mx as i32, my as i32) };
         let whole = |p: (i32, i32)| rect(p.0 - 1, p.1 - 1, cur.w, cur.h);
         if d.busy() && last_frame.elapsed() >= Duration::from_millis(14) {
             last_frame = Instant::now();
