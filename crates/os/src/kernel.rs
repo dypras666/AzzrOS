@@ -2,6 +2,7 @@
 //! Installing one, and going back, is the business of update.rs.
 use crate::http;
 use bootstate::{Kernel, Sum};
+use desktop::app::now_secs;
 use kpkg::drivers::{likely, Cpio, Tree};
 use kpkg::repo::{self, Package};
 use kpkg::{deb, pgp};
@@ -20,6 +21,7 @@ pub fn index(server: &str, suite: &str, key: &str) -> Result<(String, String), S
     let mut t = String::new();
     r.body.take(4 << 20).read_to_string(&mut t).map_err(|e| e.to_string())?;
     let (size, sum) = repo::index_of(&t, key)?;
+    if suite == repo::SYSTEM_SUITE { repo::in_time(&t, key, now_secs().max(0) as u64)? }
     if size > 32 << 20 { return Err("the package index is too large".into()) }
     let mut gz = vec![];
     http::get(&format!("{base}/{suite}/{}", repo::INDEX))?.body.take(size).read_to_end(&mut gz).map_err(|e| e.to_string())?;

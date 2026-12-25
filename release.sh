@@ -3,6 +3,7 @@
 # http (contents are protected by a signature, not by the connection).
 #   ./release.sh init http://server/path        once: makes the signing key and remembers the address
 #   ./release.sh security|patch|feature NOTE…   builds and publishes; each NOTE is one line people get to read
+#   ./release.sh renew                          signs the same list again; computers refuse it 60 days after the last time
 set -euo pipefail
 cd "$(dirname "$0")"
 private=${SIGEROS_KEY:-$HOME/.config/sigeros/signing.pem}
@@ -33,6 +34,10 @@ case ${1:-} in
     notes=$(mktemp); trap 'rm -f "$notes"' EXIT
     printf '%s\n' "$@" > "$notes"
     mkrepo add --repo build/repo --private "$private" --amros target/cross/aarch64-unknown-linux-musl/release/amros --version "$version" --kind "$kind" --notes "$notes"
-    echo "Copy everything in build/repo to $(cat update/source)/" ;;
+    echo "Copy everything in build/repo to $(cat update/source)/"
+    echo "Run ./release.sh renew before the list expires." ;;
+  renew)
+    mkrepo renew --repo build/repo --private "$private"
+    echo "Copy build/repo/dists/stable/InRelease to $(cat update/source)/dists/stable/" ;;
   *) usage ;;
 esac

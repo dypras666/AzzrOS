@@ -16,6 +16,9 @@ pub struct Package { pub release: String, pub package: String, pub path: String,
 /// The package that holds everything of ours, and the suite it is published in.
 pub const SYSTEM: &str = "sigeros-system";
 pub const SYSTEM_SUITE: &str = "dists/stable";
+/// How long computers accept a signed list of system versions. Whoever sits between a computer and the server can go on
+/// sending an old list and so hide a repair, but no longer than this. The list has to be signed again before then.
+pub const VALID_DAYS: u64 = 60;
 /// What a system package is about, most urgent first.
 pub const KINDS: [&str; 3] = ["security", "patch", "feature"];
 
@@ -35,6 +38,30 @@ pub fn index_of(inrelease: &str, key: &str) -> Result<(u64, String), String> {
         (w.next()? == INDEX).then_some(())?;
         Some((n.parse().ok()?, h.to_string()))
     }).ok_or_else(|| "the package index is not listed".into())
+}
+
+pub const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// "Fri, 26 Dec 2025 05:00:00 UTC", as these files write a time, in seconds since 1970.
+pub fn seconds(date: &str) -> Option<u64> {
+    let w: Vec<&str> = date.split_whitespace().collect();
+    let [_, day, month, year, time, "UTC"] = w[..] else { return None };
+    let (d, m, y) = (day.parse::<u64>().ok()?, MONTHS.iter().position(|x| *x == month)? as u64 + 1, year.parse::<u64>().ok()?);
+    let t = time.split(':').map(|p| p.parse().ok()).collect::<Option<Vec<u64>>>()?;
+    let [h, min, s] = t[..] else { return None };
+    if !(1..=31).contains(&d) || !(1970..=9999).contains(&y) || h > 23 || min > 59 || s > 60 { return None }
+    // Years are counted from March, so that the leap day is the last.
+    let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
+    let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + d - 1 - 719468;
+    Some(days * 86400 + h * 3600 + min * 60 + s)
+}
+
+/// Refuses a list of system versions whose time is over. One that does not say how long it is valid is refused too.
+/// A clock that is behind does no harm: at worst a list counts as valid for longer.
+pub fn in_time(inrelease: &str, key: &str, now: u64) -> Result<(), String> {
+    let t = pgp::verified(inrelease, key)?;
+    let until = field(&t, "Valid-Until").ok_or("the list of updates does not say how long it is valid")?;
+    if now <= seconds(until).ok_or("the list of updates has an unreadable date")? { Ok(()) } else { Err(format!("the list of updates was only valid until {until}")) }
 }
 
 pub fn check(data: &[u8], sha256: &str) -> Result<(), String> { if hex(&Sha256::digest(data)) == sha256 { Ok(()) } else { Err("contents do not match the signed index".into()) } }
@@ -97,6 +124,12 @@ mod tests {
         let r = newest_system(&t).unwrap();
         assert_eq!((r.package.release.as_str(), r.build, r.kind.as_str(), r.notes), ("0.2.10", 5, "patch", vec!["Fixes one thing.".to_string(), "And another.".into()]));
         assert!(newest_system("Package: other\n").is_err());
+    }
+    #[test] fn dates() {
+        for (d, s) in [("Thu, 01 Jan 1970 00:00:00 UTC", 0), ("Thu, 29 Feb 2024 23:59:59 UTC", 1_709_251_199), ("Fri, 01 Mar 2024 00:00:00 UTC", 1_709_251_200), ("Fri, 26 Dec 2025 05:00:00 UTC", 1_766_725_200)] { assert_eq!(seconds(d), Some(s), "{d}") }
+        for d in ["", "Fri, 26 Dec 2025 05:00:00", "Fri, 26 Dec 2025 05:00:00 WIB", "Fri, 26 Des 2025 05:00:00 UTC", "Fri, 00 Dec 2025 05:00:00 UTC", "Fri, 26 Dec 1969 05:00:00 UTC", "Fri, 26 Dec 99999999999 05:00:00 UTC", "Fri, 26 Dec 2025 24:00:00 UTC", "Fri, 26 Dec 2025 05:00 UTC"] { assert_eq!(seconds(d), None, "{d}") }
+        // Armbian's list has no such date, and only ours has to.
+        assert!(in_time(include_str!("../tests/InRelease"), pgp::ARMBIAN, 0).unwrap_err().contains("how long"));
     }
     #[test] fn order() { assert!(numbers("6.18.70-current-arm64") > numbers("6.18.9") && numbers("7.0.1") > numbers("6.99.9")) }
 }

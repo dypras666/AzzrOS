@@ -66,6 +66,10 @@ def publish(repo, version, binary, kind="patch"):
     run("target/tools/release/mkrepo", "add", "--repo", f"{TMP}/repo/{repo}", "--private", f"{TMP}/key.pem", "--amros", f"{TMP}/amros-{binary}", "--version", version, "--kind", kind, "--notes", f"{TMP}/notes-{repo}")
 
 
+def renew(repo, *at):
+    run("target/tools/release/mkrepo", "renew", "--repo", f"{TMP}/repo/{repo}", "--private", f"{TMP}/key.pem", *at)
+
+
 class Server(http.server.BaseHTTPRequestHandler):
     """Serves the repositories. `faults[repo]` holds what to do with the next downloads of a package: ("cut", bytes) or ("stall", bytes)."""
     faults, ranges, asked = {}, {}, {}
@@ -220,8 +224,12 @@ class VM:
 
 
 def normal(vm):
-    """The connection breaks twice; then the update works, survives a crash of PID 1, and is taken back by hand."""
+    """The list has expired, then the connection breaks twice; then the update works, survives a crash of PID 1, and is taken back by hand."""
     vm.start()
+    renew(vm.name, "--at", str(int(time.time()) - 61 * 86400))
+    c, o = vm.sh("update install system; update check system -m")
+    vm.check(o.count("only valid until") == 2 and "0.1.1" not in o and vm.name not in Server.ranges, "a list that is too old is refused", o)
+    renew(vm.name)
     c, o = vm.sh("update check -m")
     vm.check("system 0.1.1" in o and "note Fixes one thing." in o, "the new version is found", o)
     Server.faults[vm.name] = [("cut", 300000), ("cut", 100000)]

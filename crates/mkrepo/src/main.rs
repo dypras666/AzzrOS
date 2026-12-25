@@ -1,6 +1,6 @@
 //! Publishes a version of the system: makes a Debian package of it and keeps a package index in the form apt uses.
 //! The result is a directory of plain files that any web server can offer. RSA itself is left to openssl.
-use kpkg::repo::{self, numbers, INDEX, KINDS, SYSTEM, SYSTEM_SUITE};
+use kpkg::repo::{self, numbers, INDEX, KINDS, MONTHS, SYSTEM, SYSTEM_SUITE, VALID_DAYS};
 use kpkg::sha2::{Digest, Sha256, Sha512};
 use kpkg::{hex, pgp};
 use std::error::Error;
@@ -117,7 +117,7 @@ fn date(secs: u64) -> String {
     let mp = (5 * doy + 2) / 153;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     format!("{}, {:02} {} {} {:02}:{:02}:{:02} UTC", ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][days.rem_euclid(7) as usize], doy - (153 * mp + 2) / 5 + 1,
-        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m as usize - 1], yoe + era * 400 + (m <= 2) as i64, s / 3600, s / 60 % 60, s % 60)
+        MONTHS[m as usize - 1], yoe + era * 400 + (m <= 2) as i64, s / 3600, s / 60 % 60, s % 60)
 }
 
 /// Written beside the old file and moved over it: a visitor gets one or the other, never half.
@@ -126,6 +126,29 @@ fn replace(p: &Path, d: &[u8]) -> Res<()> {
     let tmp = p.with_extension("new~");
     fs::write(&tmp, d)?;
     Ok(fs::rename(tmp, p)?)
+}
+
+/// The signed file that vouches for the index, and until when computers accept it.
+fn release(index: &[u8], gz: &[u8], private: &str, now: u64) -> Res<(String, String)> {
+    let line = |d: &[u8], p: &str| format!(" {} {} {p}\n", hex(&Sha256::digest(d)), d.len());
+    let until = date(now + VALID_DAYS * 86400);
+    let text = format!("Origin: SigerOS\nLabel: SigerOS\nSuite: stable\nCodename: stable\nDate: {}\nValid-Until: {until}\nArchitectures: arm64\nComponents: main\nSHA256:\n{}{}", date(now),
+        line(index, INDEX.trim_end_matches(".gz")), line(gz, INDEX));
+    Ok((sign(&text, private, now as u32)?, until))
+}
+
+/// Signs the list again, with nothing new in it, so that computers go on accepting it.
+fn renew(root: &Path, private: &str, now: u64) -> Res<String> {
+    let suite = root.join(SYSTEM_SUITE);
+    let read = |f: &str| fs::read(suite.join(f)).map_err(|e| format!("{}: {e}", suite.join(f).display()));
+    // Only what was signed before: a list that somebody changed on this disk must not get a new signature.
+    let (_, sum) = repo::index_of(&String::from_utf8(read("InRelease")?)?, &public(private)?)?;
+    let (gz, index) = (read(INDEX)?, read(INDEX.trim_end_matches(".gz"))?);
+    repo::check(&gz, &sum)?;
+    if repo::unzip(&gz)?.as_bytes() != index { return Err("the two copies of the index differ".into()) }
+    let (signed, until) = release(&index, &gz, private, now)?;
+    replace(&suite.join("InRelease"), signed.as_bytes())?;
+    Ok(until)
 }
 
 struct New<'a> { version: &'a str, kind: &'a str, notes: &'a str, build: u64, amros: &'a [u8] }
@@ -150,29 +173,28 @@ fn publish(root: &Path, private: &str, n: &New) -> Res<String> {
     let entry = format!("{}Filename: {path}\nSize: {}\nSHA256: {}\n", control, d.len(), hex(&Sha256::digest(&d)));
     let index = if old.is_empty() { entry } else { format!("{}\n\n{entry}", old.trim_end()) };
     let gz = gzip(index.as_bytes());
-    let line = |d: &[u8], p: &str| format!(" {} {} {p}\n", hex(&Sha256::digest(d)), d.len());
-    let release = format!("Origin: SigerOS\nLabel: SigerOS\nSuite: stable\nCodename: stable\nDate: {}\nArchitectures: arm64\nComponents: main\nSHA256:\n{}{}", date(n.build),
-        line(index.as_bytes(), INDEX.trim_end_matches(".gz")), line(&gz, INDEX));
-    let signed = sign(&release, private, n.build as u32)?;
+    let (signed, until) = release(index.as_bytes(), &gz, private, n.build)?;
     // The signed file goes last: until then everybody still sees the previous version, complete.
     replace(&root.join(&path), &d)?;
     replace(&list, index.as_bytes())?;
     replace(&suite.join(INDEX), &gz)?;
     replace(&suite.join("InRelease"), signed.as_bytes())?;
-    Ok(format!("{path} ({:.2} MB)", d.len() as f64 / 1048576.0))
+    Ok(format!("{path} ({:.2} MB)\nvalid until {until}", d.len() as f64 / 1048576.0))
 }
 
 fn main() -> Res<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let need = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned().ok_or(format!("missing {k}"));
+    // Tests make old lists with --at.
+    let now = || -> Res<u64> { if args.iter().any(|a| a == "--at") { Ok(need("--at")?.parse()?) } else { Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()) } };
     match args.first().map(String::as_str) {
         Some("key") => fs::write(need("--out")?, public(&need("--private")?)?)?,
         Some("add") => {
             let (amros, notes) = (fs::read(need("--amros")?)?, fs::read_to_string(need("--notes")?)?);
-            let build = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-            println!("{}", publish(Path::new(&need("--repo")?), &need("--private")?, &New { version: &need("--version")?, kind: &need("--kind")?, notes: &notes, build, amros: &amros })?);
+            println!("{}", publish(Path::new(&need("--repo")?), &need("--private")?, &New { version: &need("--version")?, kind: &need("--kind")?, notes: &notes, build: now()?, amros: &amros })?);
         }
-        _ => return Err("usage: mkrepo key --private PEM --out FILE | mkrepo add --repo DIR --private PEM --amros FILE --version X.Y.Z --kind KIND --notes FILE".into()),
+        Some("renew") => println!("valid until {}", renew(Path::new(&need("--repo")?), &need("--private")?, now()?)?),
+        _ => return Err("usage: mkrepo key --private PEM --out FILE | mkrepo add --repo DIR --private PEM --amros FILE --version X.Y.Z --kind KIND --notes FILE [--at SECONDS] | mkrepo renew --repo DIR --private PEM [--at SECONDS]".into()),
     }
     Ok(())
 }
@@ -209,6 +231,20 @@ mod tests {
         kpkg::deb::files(&f[..], &mut |_| true, &mut |p, d| got.push((p.to_string(), d))).unwrap();
         assert_eq!(got.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["bin/amros", "etc/build-time", "etc/os-release"]);
         assert_eq!(got[0].1, big);
+
+        // Valid for so many days and not a second longer, until it is signed again.
+        let end = 1_766_725_200 + VALID_DAYS * 86400;
+        assert_eq!(repo::seconds(&date(end)), Some(end));
+        assert!(repo::in_time(&signed, &key, end).is_ok() && repo::in_time(&signed, &key, 0).is_ok());
+        assert!(repo::in_time(&signed, &key, end + 1).unwrap_err().contains("only valid until Tue, 24 Feb 2026 05:00:00 UTC"));
+        assert!(repo::in_time(&signed.replace("Valid-Until: Tue, 24 Feb 2026", "Valid-Until: Tue, 24 Feb 2036"), &key, end).is_err());
+        renew(&d, &pem, end + 1).unwrap();
+        let again = fs::read_to_string(d.join(SYSTEM_SUITE).join("InRelease")).unwrap();
+        assert!(repo::in_time(&again, &key, end + 1).is_ok() && repo::index_of(&again, &key).unwrap() == (size, sum));
+        // A list that is not what was signed gets no new signature.
+        fs::write(d.join(SYSTEM_SUITE).join(INDEX), gzip(b"Package: other\n")).unwrap();
+        assert!(renew(&d, &pem, end + 2).is_err());
+        assert_eq!(fs::read_to_string(d.join(SYSTEM_SUITE).join("InRelease")).unwrap(), again);
         fs::remove_dir_all(d).unwrap();
     }
 }
