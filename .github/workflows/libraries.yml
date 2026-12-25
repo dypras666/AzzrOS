@@ -1,0 +1,46 @@
+# Looks for published vulnerabilities in the libraries of both lock files, in the RustSec advisory database.
+# New ones are found without any change here, so it also runs every week. A vulnerability makes it fail. Notices about
+# libraries that are unmaintained or have unsound functions are only listed.
+name: Libraries
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["**/Cargo.lock", ".github/workflows/libraries.yml"]
+  pull_request:
+    paths: ["**/Cargo.lock", ".github/workflows/libraries.yml"]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get cargo-audit
+        env:
+          VERSION: 0.23.0
+          SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+        run: |
+          file=cargo-audit-x86_64-unknown-linux-musl-v$VERSION.tgz
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 3 -O "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$VERSION/$file"
+          echo "$SHA256  $file" | sha256sum -c
+          tar -xzf "$file" --strip-components=1
+      - name: The system
+        run: '"$RUNNER_TEMP/cargo-audit" audit --file Cargo.lock'
+      - name: The boot program
+        if: success() || failure()
+        run: '"$RUNNER_TEMP/cargo-audit" audit --file crates/loader/Cargo.lock'
