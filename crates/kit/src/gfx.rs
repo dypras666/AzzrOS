@@ -9,22 +9,23 @@ pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
 
 pub const fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect { Rect { x, y, w, h } }
 
+// Programs say where they have drawn, so any number can end up here: the sums stop at the largest one.
 impl Rect {
-    pub fn right(&self) -> i32 { self.x + self.w }
-    pub fn bottom(&self) -> i32 { self.y + self.h }
+    pub fn right(&self) -> i32 { self.x.saturating_add(self.w) }
+    pub fn bottom(&self) -> i32 { self.y.saturating_add(self.h) }
     pub fn is_empty(&self) -> bool { self.w <= 0 || self.h <= 0 }
     pub fn contains(&self, x: i32, y: i32) -> bool { x >= self.x && y >= self.y && x < self.right() && y < self.bottom() }
-    pub fn inset(&self, d: i32) -> Rect { rect(self.x + d, self.y + d, self.w - 2 * d, self.h - 2 * d) }
-    pub fn offset(&self, dx: i32, dy: i32) -> Rect { rect(self.x + dx, self.y + dy, self.w, self.h) }
+    pub fn inset(&self, d: i32) -> Rect { let both = d.saturating_mul(2); rect(self.x.saturating_add(d), self.y.saturating_add(d), self.w.saturating_sub(both), self.h.saturating_sub(both)) }
+    pub fn offset(&self, dx: i32, dy: i32) -> Rect { rect(self.x.saturating_add(dx), self.y.saturating_add(dy), self.w, self.h) }
     pub fn intersect(&self, o: &Rect) -> Rect {
         let (x, y) = (self.x.max(o.x), self.y.max(o.y));
-        rect(x, y, (self.right().min(o.right()) - x).max(0), (self.bottom().min(o.bottom()) - y).max(0))
+        rect(x, y, self.right().min(o.right()).saturating_sub(x).max(0), self.bottom().min(o.bottom()).saturating_sub(y).max(0))
     }
     pub fn union(&self, o: &Rect) -> Rect {
         if self.is_empty() { return *o }
         if o.is_empty() { return *self }
         let (x, y) = (self.x.min(o.x), self.y.min(o.y));
-        rect(x, y, self.right().max(o.right()) - x, self.bottom().max(o.bottom()) - y)
+        rect(x, y, self.right().max(o.right()).saturating_sub(x), self.bottom().max(o.bottom()).saturating_sub(y))
     }
 }
 
@@ -169,12 +170,11 @@ impl Canvas {
         if area.is_empty() { return }
         let (cx, cy) = (s.x as f32 + s.w as f32 / 2.0, s.y as f32 + s.h as f32 / 2.0);
         let (hw, hh) = (s.w as f32 / 2.0, s.h as f32 / 2.0);
-        let inner = r.inset(rad.max(1));
+        let (inner, sides) = (r.inset(rad.max(1)), r.inset(1));
         for y in area.y..area.bottom() {
             let covered = y >= inner.y && y < inner.bottom();
-            for (i, p) in self.row(y, area.x, area.right()).iter_mut().enumerate() {
-                let x = area.x + i as i32;
-                if covered && x >= r.x + 1 && x < r.right() - 1 { continue }
+            for (x, p) in (area.x..area.right()).zip(self.row(y, area.x, area.right())) {
+                if covered && x >= sides.x && x < sides.right() { continue }
                 let d = sd_rrect(x as f32 + 0.5 - cx, y as f32 + 0.5 - cy, hw, hh, rad as f32);
                 let t = (1.0 - (d + blur as f32 * 0.25) / (blur as f32 * 1.25)).clamp(0.0, 1.0);
                 let a = (t * t * alpha as f32) as u32;
@@ -222,20 +222,21 @@ impl Canvas {
         let v = to.intersect(&self.clip);
         if v.is_empty() { return }
         let (sx, sy) = ((src.w << 16) / to.w, (src.h << 16) / to.h);
+        // The two neighbours in the source, and how much of the second one: for a column this is the same in every row.
+        let from = |i: i32, step: i32, n: i32| {
+            let f = (i * step + step / 2 - 32768).max(0);
+            let a = (f >> 16).min(n - 1);
+            (a as usize, (a + 1).min(n - 1) as usize, (f >> 8 & 255) as u32)
+        };
+        let columns: Vec<_> = (v.x..v.right()).map(|x| from(x - to.x, sx, src.w)).collect();
+        let line = |y: usize| &src.px[y * src.w as usize..][..src.w as usize];
         for y in v.y..v.bottom() {
-            let fy = ((y - to.y) * sy + sy / 2 - 32768).max(0);
-            let (y0, ty) = ((fy >> 16).min(src.h - 1), (fy >> 8 & 255) as u32);
-            let y1 = (y0 + 1).min(src.h - 1);
-            for x in v.x..v.right() {
-                let fx = ((x - to.x) * sx + sx / 2 - 32768).max(0);
-                let (x0, tx) = ((fx >> 16).min(src.w - 1), (fx >> 8 & 255) as u32);
-                let x1 = (x0 + 1).min(src.w - 1);
-                let g = |x: i32, y: i32| src.px[(y * src.w + x) as usize];
-                let a = scale_px(g(x0, y0), 256 - tx) + scale_px(g(x1, y0), tx);
-                let b = scale_px(g(x0, y1), 256 - tx) + scale_px(g(x1, y1), tx);
-                let s = scale_px(scale_px(a, 256 - ty) + scale_px(b, ty), alpha);
-                let i = (y * self.w + x) as usize;
-                self.px[i] = over(self.px[i], s);
+            let (y0, y1, ty) = from(y - to.y, sy, src.h);
+            let (top, low) = (line(y0), line(y1));
+            for (p, &(x0, x1, tx)) in self.row(y, v.x, v.right()).iter_mut().zip(&columns) {
+                let a = scale_px(top[x0], 256 - tx) + scale_px(top[x1], tx);
+                let b = scale_px(low[x0], 256 - tx) + scale_px(low[x1], tx);
+                *p = over(*p, scale_px(scale_px(a, 256 - ty) + scale_px(b, ty), alpha));
             }
         }
     }
@@ -457,6 +458,23 @@ pub fn line_height(font: Face, size: f32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program can claim to have drawn anywhere. That must neither stop the desktop nor reach outside its picture.
+    #[test]
+    fn rectangles_take_any_numbers() {
+        let screen = rect(0, 0, 640, 480);
+        let odd = [i32::MIN, i32::MIN + 1, -641, -1, 0, 1, 479, 640, i32::MAX - 1, i32::MAX];
+        for x in odd { for y in odd { for w in odd { for h in odd {
+            let r = rect(x, y, w, h);
+            let i = r.intersect(&screen);
+            assert!(i.is_empty() || i.x >= 0 && i.y >= 0 && i.right() <= 640 && i.bottom() <= 480, "{r:?} gave {i:?}");
+            assert_eq!(i.is_empty(), screen.intersect(&r).is_empty(), "{r:?}");
+            (r.contains(x, y), r.union(&screen), r.inset(x), r.offset(w, h));
+        } } } }
+        assert!(rect(i32::MAX, 0, 100, 100).intersect(&screen).is_empty());
+        assert_eq!(rect(-10, 470, 30, 30).intersect(&screen), rect(0, 470, 20, 10));
+        assert_eq!(rect(600, 0, i32::MAX, i32::MAX).intersect(&screen), rect(600, 0, 40, 480));
+    }
 
     #[test]
     fn lampung_signs_sit_on_their_letter() {

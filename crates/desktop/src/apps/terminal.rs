@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(run(8, 3, "main\x1b[?1049hfull\x1b[?1049l!").text(), "main!\n\n");
         assert_eq!(run(4, 4, "\x1b[2;3r\x1b[3;1Hx\ny").text(), "\nx\n y\n");
     }
-    const NOISE: &[u8] = b"0123456789;?hlmHJKLMPSTXr@ABCDsu\x1b[\r\n\x08abc";
+    const NOISE: &[u8] = b"0123456789999;:?hlmHJKLMPSTXr@ABCDEFGZIdefacngqtsu`\x1b[\r\n\t\x08\xc3\xa9\xe4\xb8\xad";
     #[test] fn survives_noise_and_resizing() {
         let mut t = Screen::new(20, 6);
         let mut p = vte::Parser::new();

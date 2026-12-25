@@ -1,9 +1,10 @@
 //! Windows of other processes: this test program starts itself once more as the program behind the window.
 use desktop::{app::*, gfx::*, wm::Desktop};
-use kit::client::{self, Program};
+use kit::{client::{self, Program}, proto::{self, FromProgram, Message}};
+use std::{io::Write, mem::ManuallyDrop, os::{fd::FromRawFd, unix::net::UnixStream}};
 use std::time::{Duration, Instant};
 
-struct Demo { log: String, mark: (i32, i32), w: i32, h: i32, dirty: bool, slow: bool }
+struct Demo { log: String, mark: (i32, i32), w: i32, h: i32, dirty: bool, slow: bool, desktop: ManuallyDrop<UnixStream> }
 impl Program for Demo {
     fn title(&self) -> String { format!("Demo {}", self.log) }
     fn draw(&mut self, c: &mut Canvas) {
@@ -23,6 +24,13 @@ impl Program for Demo {
                     'w' => self.slow = true,
                     'h' => std::thread::sleep(Duration::from_secs(60)),
                     'q' => cx.close(),
+                    // Claims to have drawn where there is no window.
+                    'f' => {
+                        for (x, y, dw, dh) in [(i32::MAX, 0, 100, 100), (0, i32::MAX, 100, 100), (i32::MIN, i32::MIN, i32::MAX, i32::MAX), (-1, -1, i32::MIN, i32::MIN)] {
+                            self.desktop.write_all(&FromProgram::Frame { w: self.w, h: self.h, x, y, dw, dh }.write()).unwrap();
+                        }
+                        self.log.push('f');
+                    }
                     's' => cx.resize(500, 300),
                     'o' => cx.open(&std::env::temp_dir()),
                     c => self.log.push(c),
@@ -42,7 +50,11 @@ impl Program for Demo {
     fn work(&mut self, _: &mut client::Cx) -> bool { self.slow = false; self.log += "worked"; true }
 }
 
-#[test] #[ignore] fn child() { std::process::exit(client::run(|_| Demo { log: std::env::args().next_back().filter(|a| a.ends_with(".demo")).unwrap_or_default(), mark: (-9, -9), w: 0, h: 0, dirty: false, slow: false })) }
+#[test] #[ignore] fn child() {
+    let socket = std::env::var(proto::ENV).unwrap().split(',').next().unwrap().parse().unwrap();
+    let desktop = ManuallyDrop::new(unsafe { UnixStream::from_raw_fd(socket) });
+    std::process::exit(client::run(|_| Demo { log: std::env::args().next_back().filter(|a| a.ends_with(".demo")).unwrap_or_default(), mark: (-9, -9), w: 0, h: 0, dirty: false, slow: false, desktop }))
+}
 
 fn until(d: &mut Desktop, what: &str, mut f: impl FnMut(&mut Desktop) -> bool) {
     let end = Instant::now() + Duration::from_secs(5);
@@ -118,8 +130,10 @@ fn at(d: &Desktop, x: i32, y: i32) -> u32 { let r = d.front_rect().unwrap(); d.f
     std::thread::sleep(Duration::from_millis(50)); until(&mut d, "a turn", |_| true);
     close(&mut d); title(&mut d, "Demo ab[7]^bworked^a?"); assert_eq!(n(&d), 1);
     keys(&mut d, "q"); until(&mut d, "closing", |d| n(d) == 0);
-    // A crash takes the window with it and nothing else.
-    d.open(kind, None); title(&mut d, "Demo "); keys(&mut d, "x");
+    // Impossible places change nothing. A crash takes the window with it and nothing else.
+    d.open(kind, None); title(&mut d, "Demo ");
+    keys(&mut d, "f"); title(&mut d, "Demo f");
+    keys(&mut d, "x");
     until(&mut d, "the crash", |d| n(d) == 0);
     assert!(d.notices().iter().any(|t| t.contains("Demo berhenti tiba-tiba")));
     // One that hangs with unsaved work never holds the desktop up, and can be closed by asking twice.

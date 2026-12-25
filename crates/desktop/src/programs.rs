@@ -61,7 +61,8 @@ fn parse(id: &str, text: &str) -> Option<Program> {
     let names = std::array::from_fn(|i| &*String::leak(get(&format!("Name[{}]", lang::LANGS[i].0)).unwrap_or(name).to_string()));
     let exec = words(get("Exec")?);
     if exec.is_empty() { return None }
-    let size = get("X-SigerOS-Size").or_else(|| get("X-AzzrOS-Size")).and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((800, 540));
+    let size = get("X-SigerOS-Size").or_else(|| get("X-AzzrOS-Size")).and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .filter(|(w, h): &(i32, i32)| (1..=10_000).contains(w) && (1..=10_000).contains(h)).unwrap_or((800, 540));
     let list = |k: &str| get(k).unwrap_or("").split(';').map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect::<Vec<_>>();
     let mut extensions = [list("X-SigerOS-Extensions"), list("X-AzzrOS-Extensions")].concat();
     for m in list("MimeType") { extensions.extend(MIME.iter().filter(|x| x.0 == m).map(|x| x.1.to_string())) }
@@ -150,6 +151,9 @@ mod tests {
         assert_eq!(p.extensions, ["abc", "csv", "png"]);
         let now = parse("x", "[Desktop Entry]\nType=Application\nName=x\nExec=y\nX-SigerOS-Extensions=abc;\nX-SigerOS-Size=900x600\n").unwrap();
         assert_eq!((now.size, &now.extensions[..]), (p.size, &p.extensions[..1]), "both spellings mean the same");
+        for size in ["900x2147483647", "-2147483648x600", "0x600", "900x-1", "900", "axb"] {
+            assert_eq!(parse("x", &format!("[Desktop Entry]\nType=Application\nName=X\nExec=x\nX-SigerOS-Size={size}")).unwrap().size, (800, 540), "{size}");
+        }
         assert_eq!(p.command(Some(Path::new("/a b.csv")))[1..], ["--a", "b \"c", "/a b.csv"]);
         assert_eq!(p.command(None).len(), 3);
         for bad in ["", "[Desktop Entry]\nName=x\nExec=y", "[Desktop Entry]\nType=Link\nName=x\nExec=y", "[Desktop Entry]\nType=Application\nName=x\nExec= ", "[Desktop Entry]\nType=Application\nName=x\nExec=y\nHidden=true"] { assert!(parse("x", bad).is_none(), "{bad}") }
