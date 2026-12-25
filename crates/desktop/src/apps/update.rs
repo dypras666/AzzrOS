@@ -60,6 +60,8 @@ pub struct Updates {
     system: Option<Offer>, kernel: Option<Offer>, notes: Vec<String>, checked: Option<i64>,
     edge: bool, skip: [bool; 2], sure: bool, detail: bool, error: String,
     call: Option<Receiver<Option<String>>>, checking: bool, live: Option<Live>,
+    /// The page has just been opened, and looks for something newer once it knows how things stand.
+    fresh: bool,
 }
 
 fn report() -> PathBuf { std::env::var_os("AMR_UPDATE_RUN").map_or_else(|| "/run/update".into(), PathBuf::from) }
@@ -111,7 +113,8 @@ fn detail_button(w: i32) -> Rect { rect(X + w - 92, 352, 92, 34) }
 
 impl Updates {
     fn ask(&mut self, args: &[&str]) {
-        if self.call.is_some() { return }
+        // Looking can take long without a connection, so it gives way to everything else.
+        if self.call.is_some() && !self.checking { return }
         self.error.clear();
         self.checking = args[0] == "check";
         let mut c = Command::new(std::env::var_os("AMR_UPDATE").unwrap_or_else(|| "/bin/update".into()));
@@ -131,7 +134,8 @@ impl Updates {
         });
         self.call = Some(rx);
     }
-    pub fn opened(&mut self) { self.sure = false; if self.live.is_none() { self.ask(&["status"]) } }
+    pub fn opened(&mut self) { self.sure = false; if self.live.is_none() && !self.checking { self.fresh = true; self.ask(&["status"]) } }
+    fn look(&mut self) { self.ask(if self.edge { &["check", "--edge"] } else { &["check"] }) }
 
     fn hear(&mut self, l: &str) {
         let (k, v) = l.split_once(' ').unwrap_or((l, ""));
@@ -160,6 +164,10 @@ impl Updates {
             let got: Vec<_> = rx.try_iter().collect();
             changed |= !got.is_empty();
             for l in got { match l { Some(l) => self.hear(&l), None => { self.call = None; self.checking = false } } }
+            if self.call.is_none() && std::mem::take(&mut self.fresh) {
+                let old = self.checked.is_none_or(|at| now_secs() - at > 3600);
+                if old && self.live.is_none() && self.job.is_none() && self.pending.is_empty() && self.error.is_empty() { self.look() }
+            }
         }
         // Until the command has answered, the report may still be the one from last time.
         let asking = self.call.is_some();
@@ -253,7 +261,7 @@ impl Updates {
             c.rrect(rect(r.x, r.y, (w * p.min(100) / 100).max(6), 6), 3, if self.live.is_some() { t.accent } else { t.dim });
         }
         if self.live.is_none() || self.may_pause() { if self.call.is_none() || self.live.is_some() { button(c, main_button(), trd(self.next()), self.live.is_none()) } }
-        if self.call.is_none() { if let Some(s) = self.second() { button(c, second_button(), trd(s), false) } }
+        if self.call.is_none() || self.checking { if let Some(s) = self.second() { button(c, second_button(), trd(s), false) } }
         button(c, detail_button(w), tr("Rincian"), false);
         let (a, b) = two_lines(Face::Ui, 12.0, if self.guest { tr("Hanya admin yang bisa memasang pembaruan.") } else { tr("Bila versi baru gagal, versi sebelumnya dipakai lagi otomatis.") }, w);
         c.text(X, 396, Face::Ui, 12.0, t.dim, &a);
@@ -300,7 +308,7 @@ impl Updates {
         let sure = std::mem::take(&mut self.sure);
         if detail_button(w).contains(x, y) { self.detail = !self.detail; return }
         if self.live.is_some() { if main_button().contains(x, y) && self.may_pause() { self.ask(&["pause"]) } return }
-        if self.call.is_some() { return }
+        if self.call.is_some() && !(self.checking && second_button().contains(x, y)) { return }
         if !self.detail {
             for i in 0..2 {
                 if branch(i, w).contains(x, y) { if self.edge != (i == 1) { self.edge = i == 1; self.kernel = None; self.checked = None } return }
@@ -318,7 +326,7 @@ impl Updates {
                     if kernel { a.push("kernel"); if self.edge { a.push("--edge") } }
                     self.run(&a)
                 }
-                _ => self.ask(if self.edge { &["check", "--edge"] } else { &["check"] }),
+                _ => self.look(),
             }
         } else if second_button().contains(x, y) {
             match self.second() {
@@ -333,6 +341,32 @@ impl Updates {
         LAST.with(|l| l.borrow_mut().clear());
         self.ask(a);
         self.live = Some(Live::new());
+    }
+}
+
+/// Looks for a newer SigerOS now and then, so that nobody has to think of it. It only tells the administrators;
+/// installing stays their decision.
+pub struct Watch { next: Instant, page: Updates, told: String }
+impl Watch {
+    pub fn after(d: Duration) -> Watch { Watch { next: Instant::now() + d, page: Updates::default(), told: String::new() } }
+    /// Returns what to say, once for each version.
+    pub fn tick(&mut self) -> Option<String> {
+        let Some(rx) = &self.page.call else {
+            // The kernel is left out: it has a new version every few weeks, and its index is large.
+            if Instant::now() >= self.next { self.page = Updates::default(); self.page.ask(&["check", "system"]) }
+            return None;
+        };
+        let got: Vec<_> = rx.try_iter().collect();
+        let done = got.contains(&None);
+        for l in got.into_iter().flatten() { self.page.hear(&l) }
+        if !done { return None }
+        self.page.call = None;
+        let p = &self.page;
+        // Without an answer the network may not have been up yet.
+        self.next = Instant::now() + if p.system.as_ref().is_some_and(|o| o.error.is_empty()) { Duration::from_secs(6 * 3600) } else { Duration::from_secs(600) };
+        let new = p.system.as_ref().filter(|o| o.newer && !p.skip[0] && !p.guest && p.live.is_none() && p.job.is_none() && o.name != self.told)?;
+        self.told = new.name.clone();
+        Some(trf("{} tersedia. Pasang di Pengaturan.", format!("SigerOS {}", new.name)))
     }
 }
 

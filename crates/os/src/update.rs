@@ -27,7 +27,7 @@ const VERSION: &str = match option_env!("SIGEROS_VERSION") { Some(v) => v, None 
 const DIR: &str = "/data/boot";
 /// Where a running update reports; gone after a restart, which is what tells an old report from a new one.
 const RUN: &str = "/run/update";
-const USAGE: &str = "usage: update [status | check | install [system] [kernel] [--edge] | resume | pause | cancel | rollback | reset | history | source [ADDRESS|-]]";
+const USAGE: &str = "usage: update [status | check [system] [kernel] [--edge] | install [system] [kernel] [--edge] | resume | pause | cancel | rollback | reset | history | source [ADDRESS|-]]";
 
 fn text(p: impl AsRef<Path>) -> String { fs::read_to_string(p).unwrap_or_default().trim().to_string() }
 fn at<T>(p: &Path, r: io::Result<T>) -> Result<T, String> { r.map_err(|e| format!("{}: {e}", p.display())) }
@@ -461,19 +461,21 @@ pub fn main(a: &[String]) -> Result<i32, String> {
             }
         },
         "check" => {
+            if let Some(x) = w[1..].iter().find(|w| !["system", "kernel"].contains(w)) { return Err(format!("{x}: choose system or kernel")) }
+            let asked = |k: &str| w.len() == 1 || w.contains(&k);
             let st = status(&dir, m);
-            let (s, k) = check(&dir, &st, true, Some(branch(&st.now)));
+            let (s, k) = check(&dir, &st, asked("system"), asked("kernel").then(|| branch(&st.now)));
             if m {
-                match &s { Ok((_, r, n)) => { println!("system {} {} {} {}", r.package.release, r.package.size, *n as i32, r.kind); for l in &r.notes { println!("note {l}") } } Err(e) => println!("system-error {e}") }
-                match &k { Ok((_, p, n)) => println!("kernel {} {} {}", p.release, p.size, *n as i32), Err(e) => println!("kernel-error {e}") }
+                if asked("system") { match &s { Ok((_, r, n)) => { println!("system {} {} {} {}", r.package.release, r.package.size, *n as i32, r.kind); for l in &r.notes { println!("note {l}") } } Err(e) => println!("system-error {e}") } }
+                if asked("kernel") { match &k { Ok((_, p, n)) => println!("kernel {} {} {}", p.release, p.size, *n as i32), Err(e) => println!("kernel-error {e}") } }
                 println!("checked {}", now_secs());
             } else {
                 let again = |p: &Package, y: bool| if failed(&st.slots, p, y) { "; did not work here before" } else { "" };
-                match &s {
+                if asked("system") { match &s {
                     Ok((_, r, true)) => { println!("available:      system {} ({}, {}{})", r.package.release, r.kind, human(r.package.size), again(&r.package, true)); for l in &r.notes { println!("                {l}") } }
                     Ok(_) => println!("system:         up to date"), Err(e) => println!("system:         {e}"),
-                }
-                match &k { Ok((_, p, true)) => println!("available:      kernel {} ({}{})", p.release, human(p.size), again(p, false)), Ok(_) => println!("kernel:         up to date"), Err(e) => println!("kernel:         {e}") }
+                } }
+                if asked("kernel") { match &k { Ok((_, p, true)) => println!("available:      kernel {} ({}{})", p.release, human(p.size), again(p, false)), Ok(_) => println!("kernel:         up to date"), Err(e) => println!("kernel:         {e}") } }
                 if s.is_ok_and(|s| s.2) || k.is_ok_and(|k| k.2) { println!("Install with: update install{}", if edge { " --edge" } else { "" }) }
             }
         }

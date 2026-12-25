@@ -1,5 +1,6 @@
 //! The updates page, against a stand-in for the `update` command. In a file of its own because it sets the environment.
 use desktop::{app::*, wm::*};
+use std::time::Duration;
 mod common;
 use common::*;
 
@@ -14,8 +15,14 @@ fn an_update() {
     d.save_settings = false;
     let page = |d: &mut Desktop| { d.open(AppKind::Settings, None); let (x, y) = d.front_origin().unwrap(); click(d, x + 60, y + 38 + 24 + 5 * 34); for _ in 0..3 { settle(d) } (x, y + 38) };
     let main = |d: &mut Desktop, (x, y)| { click(d, x + 250, y + 368); for _ in 0..4 { settle(d) } };
+    // Somebody who can install it is told about a new version, once.
+    let watch = |d: &mut Desktop| { d.watch = Some(desktop::apps::update::Watch::after(Duration::ZERO)); for _ in 0..12 { settle(d) } d.watch = None; };
+    watch(&mut d);
+    assert_eq!(d.notices(), ["SigerOS 0.2.1 tersedia. Pasang di Pengaturan."]);
+    shot(&d.frame, "update-0-notice");
+    // The page looks by itself when it is opened.
     let at = page(&mut d);
-    main(&mut d, at); // check
+    for _ in 0..4 { settle(&mut d) }
     shot(&d.frame, "update-1-found");
     main(&mut d, at); // install; the stand-in leaves the report to us
     let me = std::process::id();
@@ -51,9 +58,14 @@ fn an_update() {
     cmd(&mut d, Key::Char('w'));
     settle(&mut d);
     let at = page(&mut d);
-    for _ in 0..2 { main(&mut d, at); for _ in 0..2 { settle(&mut d) } }
+    for _ in 0..4 { settle(&mut d) }
+    main(&mut d, at);
+    for _ in 0..2 { settle(&mut d) }
     shot(&d.frame, "update-7-guest");
+    while !d.notices().is_empty() { settle(&mut d) }
+    watch(&mut d);
+    assert!(d.notices().is_empty());
     let calls = std::fs::read_to_string(run.join("calls")).unwrap();
-    assert_eq!(calls.lines().filter(|l| !l.starts_with("status")).collect::<Vec<_>>(), ["check -m", "start system kernel -m", "start resume -m", "check -m", "check -m"]);
+    assert_eq!(calls.lines().filter(|l| !l.starts_with("status")).collect::<Vec<_>>(), ["check system -m", "check -m", "start system kernel -m", "start resume -m", "check -m", "check -m", "check system -m"]);
     std::fs::remove_dir_all(run).unwrap();
 }

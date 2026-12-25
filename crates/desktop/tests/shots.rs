@@ -229,7 +229,6 @@ fn all_languages() {
         click(&mut d, x + 60, y + 38 + 24 + 5 * 34);
         std::thread::sleep(Duration::from_millis(900));
         settle(&mut d);
-        click(&mut d, x + 250, y + 38 + 368); // check
         for _ in 0..4 { settle(&mut d) }
         shot(&d.frame, &format!("lang-{code}-updates"));
         click(&mut d, x + 60, y + 38 + 24 + 7 * 34);

@@ -68,10 +68,12 @@ def publish(repo, version, binary, kind="patch"):
 
 class Server(http.server.BaseHTTPRequestHandler):
     """Serves the repositories. `faults[repo]` holds what to do with the next downloads of a package: ("cut", bytes) or ("stall", bytes)."""
-    faults, ranges = {}, {}
+    faults, ranges, asked = {}, {}, {}
 
     def do_GET(self):
         repo = self.path.split("/")[1]
+        if self.path.endswith("/InRelease"):
+            self.asked[repo] = self.asked.get(repo, 0) + 1
         try:
             with open(f"{TMP}/repo{self.path}", "rb") as f:
                 data = f.read()
@@ -249,6 +251,13 @@ def normal(vm):
     vm.check(t < 2, "programs stop when asked to, so a restart does not wait for them", f"{t:.1f}s")
     vm.up(at)
     vm.check(c == 0 and " 0.1.0," in vm.version(), "going back by hand", vm.version())
+    # Nobody has asked for anything since this start.
+    asked, end = Server.asked[vm.name], time.time() + 40
+    while Server.asked[vm.name] == asked and time.time() < end:
+        time.sleep(0.5)
+    time.sleep(2)
+    vm.shot("notice")
+    vm.check(Server.asked[vm.name] == asked + 1, "the desktop looks for a new version by itself", (asked, Server.asked[vm.name]))
 
 
 def powercut(vm):
@@ -325,8 +334,7 @@ def window(vm):
     time.sleep(1)
     x, y = 266, 104 + 38  # where the contents of the first window are
     main = lambda wait: (vm.click(x + 250, y + 368), time.sleep(wait))
-    vm.click(640 - 198 + 6 * 58 + 25, 755); time.sleep(1); vm.click(x + 60, y + 194); time.sleep(2)
-    main(9)
+    vm.click(640 - 198 + 6 * 58 + 25, 755); time.sleep(1); vm.click(x + 60, y + 194); time.sleep(11)  # it looks by itself
     vm.shot("1-found")
     # Leave the kernel out: its package is large and comes from the real server.
     if "kernel" in vm.sh("update check")[1].split("available:", 1)[-1]:

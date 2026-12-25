@@ -73,6 +73,8 @@ pub struct Desktop {
     sys: Option<Arc<dyn System>>,
     /// What happened to an update at this start; shown to the first who logs in.
     pub news: Option<String>,
+    /// Looks for updates while somebody is logged in.
+    pub watch: Option<apps::update::Watch>,
     user: String,
     pub on_power: Box<dyn Fn(Power)>,
     pub save_settings: bool,
@@ -94,7 +96,7 @@ impl Desktop {
             w, h, frame: Canvas::new(w, h), wall: wallpaper::draw(settings.wallpaper, w, h), wins: vec![], next_id: 1, dirty: rect(0, 0, w, h),
             settings, clipboard: String::new(), mouse: (w / 2, h / 2), mods: Mods::default(), down: vec![], drag: Drag::None, last_down: (now, -99, -99, 0),
             hovered: None, dock_hot: false, menu: None, launcher: None, confirm: None, toasts: vec![], greeting: None, clock: String::new(), last_tick: now,
-            gate: None, saver: None, last_input: now, sys: None, news: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
+            gate: None, saver: None, last_input: now, sys: None, news: None, watch: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
         };
         d.clock = d.clock_text();
         d
@@ -373,6 +375,8 @@ impl Desktop {
                 self.greet();
                 if std::env::var_os("AMR_VOLATILE").is_some() { self.toast(tr("Penyimpanan tidak ditemukan. Berkas hilang saat komputer mati.")) }
                 if let Some(n) = self.news.take().and_then(|n| apps::update::notice(&n)) { self.toast_for(n, Duration::from_secs(12)) }
+                // By then the network is up, and the greeting is gone.
+                self.watch = Some(apps::update::Watch::after(Duration::from_secs(15)));
             }
             Out::Unlock => { self.gate = None; self.redraw_all() }
             Out::Power(p) => (self.on_power)(p),
@@ -829,6 +833,8 @@ impl Desktop {
         if now - self.last_tick >= Duration::from_secs(1) {
             self.last_tick = now;
             for w in &mut self.wins { if w.app.tick() { w.stale = true } }
+            // Only while somebody is there to read it.
+            if self.gate.is_none() && now - self.last_input < Duration::from_secs(60) { if let Some(n) = self.watch.as_mut().and_then(|w| w.tick()) { self.toast_for(n, Duration::from_secs(12)) } }
             if programs::scan() { self.damage(rect(0, self.h - DOCK_STRIP, self.w, DOCK_STRIP)) }
             let c = self.clock_text();
             if c != self.clock { self.clock = c; self.damage(rect(0, 0, self.w, BAR_H)) }
