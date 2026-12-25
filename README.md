@@ -200,5 +200,6 @@ python3 tests/update.py build/kernel-*    # system updates: broken connection, p
 
 ## Licence
 
+AzzrOS is under the MIT licence, see `LICENSE`. What comes from others keeps its own licence. The Rust libraries it is built with are under permissive ones, except `ucs2` in the boot program (MPL-2.0).
 The kernel is GPL-2.0; if you pass an image on, pass on its source too. The Inter, JetBrains Mono and Azzura Lampung fonts are under the OFL (`crates/kit/assets/`).
 Icons, logo and wallpapers were made for this project. It contains no Apple assets and no Armbian logo.
