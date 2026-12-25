@@ -39,6 +39,9 @@ const USER: usize = 2;
 const PASS: usize = 3;
 const AGAIN: usize = 4;
 
+/// "Tabik Pun", the greeting of Lampung, in its own script.
+pub const TABIK_PUN: &str = "\u{ef86}\u{ef84}\u{ef94}\u{ef80}\u{ef9f} \u{ef83}\u{ef95}\u{ef9d}";
+
 /// What the desktop has to do after an input.
 pub enum Out { Nothing, Draw, Look(Settings), Enter(String, Option<Settings>), Unlock, Power(Power) }
 
@@ -103,12 +106,19 @@ impl Gate {
         let wide = |s: &str| (text_width(Face::Ui, 13.0, s) + 36).max(112);
 
         macro_rules! text { ($face:expr, $size:expr, $col:expr, $s:expr, $h:expr) => {{ v.push(Part::Text(x, y, $face, $size, $col, $s.to_string())); y += $h; }} }
+        let tabik = |v: &mut Vec<Part>, x: i32, y: i32, size: f32| {
+            let s = tr("Tabik Pun");
+            v.push(Part::Text(x, y, Face::Bold, size, t.accent, s.into()));
+            v.push(Part::Text(x + text_width(Face::Bold, size, s) + 16, y, Face::Ui, size, t.accent, TABIK_PUN.into()));
+        };
         macro_rules! prose { ($size:expr, $col:expr, $s:expr) => {{ let (a, b) = two_lines(Face::Ui, $size, $s, col); text!(Face::Ui, $size, $col, a, 20); if !b.is_empty() { text!(Face::Ui, $size, $col, b, 20) } }} }
         macro_rules! head { ($title:expr, $about:expr) => {{ text!(Face::Bold, 28.0, t.text, $title, 42); prose!(14.0, t.dim, $about); y += if tight { 10 } else { 24 }; }} }
         macro_rules! field { ($label:expr, $i:expr) => {{ text!(Face::Ui, 13.0, t.dim, $label, 21); v.push(Part::Hit(rect(x, y, col, 36), Hit::Field($i))); y += 36 + gap; }} }
 
         match self.page {
             Page::Language => {
+                // A low screen has no room for it above the languages.
+                if !tight { tabik(&mut v, x, y, 24.0); y += 48 }
                 head!(tr("Selamat datang"), tr("Pilih bahasa untuk komputer ini."));
                 for i in 0..lang::LANGS.len() { v.push(Part::Hit(rect(x, y, col, 36), Hit::Lang(i))); y += 40 }
                 y += gap;
@@ -159,6 +169,8 @@ impl Gate {
             Page::Login | Page::Lock => {
                 text!(Face::Bold, 56.0, t.text, time, 70);
                 text!(Face::Ui, 15.0, t.dim, date, if tight { 34 } else { 64 });
+                // Beside the date where the screen is low.
+                if self.page == Page::Login { if tight { tabik(&mut v, x + text_width(Face::Ui, 15.0, date) + 24, y - 36, 17.0) } else { tabik(&mut v, x, y, 24.0); y += 48 } }
                 if let [u] = &self.users[..] { text!(Face::Bold, 18.0, t.text, ellipsize(Face::Bold, 18.0, u.label(), col), 32) }
                 else {
                     let room = (((h - y - 250) / 48).max(2) as usize).min(self.users.len());

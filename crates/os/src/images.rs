@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// The kernel reads an image with all its rights, and a damaged one could turn that against it. A package from the
 /// App Store can otherwise do no more than its user, so only these get their images mounted.
-const ALLOWED: [&str; 1] = ["jelajah"];
+const ALLOWED: [&str; 1] = ["nyepok"];
 
 /// Where the image at this path of a package is mounted, if it is one.
 fn place(package: &str, path: &str) -> Option<PathBuf> {
@@ -126,20 +126,20 @@ mod tests {
 
     #[test]
     fn only_images_in_the_own_folder_of_a_known_package() {
-        assert_eq!(place("jelajah", "usr/lib/jelajah/engine.squashfs"), Some("/usr/lib/jelajah/engine".into()));
-        for (p, f) in [("other", "usr/lib/other/a.squashfs"), ("jelajah", "usr/lib/other/a.squashfs"), ("jelajah", "usr/lib/jelajah2/a.squashfs"), ("jelajah", "usr/lib/jelajah/a/b.squashfs"),
-            ("jelajah", "usr/lib/jelajah/.squashfs"), ("jelajah", "usr/lib/jelajah/...squashfs"), ("jelajah", "usr/lib/jelajah/engine"), ("jelajah", "opt/jelajah/a.squashfs")] { assert_eq!(place(p, f), None, "{p} {f}") }
+        assert_eq!(place("nyepok", "usr/lib/nyepok/engine.squashfs"), Some("/usr/lib/nyepok/engine".into()));
+        for (p, f) in [("other", "usr/lib/other/a.squashfs"), ("nyepok", "usr/lib/other/a.squashfs"), ("nyepok", "usr/lib/nyepok2/a.squashfs"), ("nyepok", "usr/lib/nyepok/a/b.squashfs"),
+            ("nyepok", "usr/lib/nyepok/.squashfs"), ("nyepok", "usr/lib/nyepok/...squashfs"), ("nyepok", "usr/lib/nyepok/engine"), ("nyepok", "opt/nyepok/a.squashfs")] { assert_eq!(place(p, f), None, "{p} {f}") }
     }
 
     #[test]
     fn a_link_only_names_a_file_in_the_own_folder() {
-        for d in ["/data/packages", "/run/packages"] { assert_eq!(kept("jelajah", &Path::new(d).join("jelajah.d/3")), Some("jelajah.d/3".into())) }
-        for l in ["/data/packages/other.d/0", "/data/packages/jelajah.d/..", "/data/packages/jelajah.d/x/0", "/etc/shadow", "0", "/"] { assert_eq!(kept("jelajah", Path::new(l)), None, "{l}") }
+        for d in ["/data/packages", "/run/packages"] { assert_eq!(kept("nyepok", &Path::new(d).join("nyepok.d/3")), Some("nyepok.d/3".into())) }
+        for l in ["/data/packages/other.d/0", "/data/packages/nyepok.d/..", "/data/packages/nyepok.d/x/0", "/etc/shadow", "0", "/"] { assert_eq!(kept("nyepok", Path::new(l)), None, "{l}") }
     }
 
     #[test]
     fn finds_what_is_mounted() {
-        let info = "22 1 0:20 / /proc rw - proc proc rw\n40 1 7:0 / /usr/lib/jelajah/engine ro,nosuid,nodev - squashfs /dev/loop0 ro,errors=continue\n41 1 7:1 / /mnt ro shared:3 - squashfs /dev/loop1 ro\n42 1 254:2 / /data rw - ext4 /dev/vda2 rw\n";
-        assert_eq!(mounted(info), [("7:0".to_string(), PathBuf::from("/usr/lib/jelajah/engine"))]);
+        let info = "22 1 0:20 / /proc rw - proc proc rw\n40 1 7:0 / /usr/lib/nyepok/engine ro,nosuid,nodev - squashfs /dev/loop0 ro,errors=continue\n41 1 7:1 / /mnt ro shared:3 - squashfs /dev/loop1 ro\n42 1 254:2 / /data rw - ext4 /dev/vda2 rw\n";
+        assert_eq!(mounted(info), [("7:0".to_string(), PathBuf::from("/usr/lib/nyepok/engine"))]);
     }
 }

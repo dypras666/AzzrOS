@@ -1,5 +1,5 @@
 //! Windows, menu bar, dock, launcher, and the compositor that puts them on screen.
-use crate::{app::*, apps, gate::{explain, Gate, Out, System}, gfx::*, icons, lang, programs, saver::{Kind, Saver}, siger, wallpaper};
+use crate::{app::*, apps, gate::{explain, Gate, Out, System, TABIK_PUN}, gfx::*, icons, lang, programs, saver::{Kind, Saver}, siger, wallpaper};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,6 +19,7 @@ const MIN_W: i32 = 260;
 const MIN_H: i32 = 180;
 const ANIM: Duration = Duration::from_millis(190);
 const TOAST: Duration = Duration::from_secs(4);
+const GREETING: Duration = Duration::from_millis(3500);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Motion { Open, Minimize, Restore }
@@ -60,6 +61,8 @@ pub struct Desktop {
     launcher: Option<Launcher>,
     confirm: Option<Power>,
     toasts: Vec<(String, Instant)>,
+    /// Shown for a moment to who has just logged in, or until they do something.
+    greeting: Option<(String, Instant)>,
     clock: String,
     last_tick: Instant,
     /// The wizard, login or lock screen. While there is one, nothing else is shown or gets any input.
@@ -90,7 +93,7 @@ impl Desktop {
         let mut d = Desktop {
             w, h, frame: Canvas::new(w, h), wall: wallpaper::draw(settings.wallpaper, w, h), wins: vec![], next_id: 1, dirty: rect(0, 0, w, h),
             settings, clipboard: String::new(), mouse: (w / 2, h / 2), mods: Mods::default(), down: vec![], drag: Drag::None, last_down: (now, -99, -99, 0),
-            hovered: None, dock_hot: false, menu: None, launcher: None, confirm: None, toasts: vec![], clock: String::new(), last_tick: now,
+            hovered: None, dock_hot: false, menu: None, launcher: None, confirm: None, toasts: vec![], greeting: None, clock: String::new(), last_tick: now,
             gate: None, saver: None, last_input: now, sys: None, news: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
         };
         d.clock = d.clock_text();
@@ -242,6 +245,17 @@ impl Desktop {
         if self.toasts.len() > 4 { self.toasts.remove(0); }
         self.damage(self.toast_area());
     }
+    fn greet(&mut self) {
+        let name = self.sys.as_ref().and_then(|s| s.users().into_iter().find(|u| u.name == self.user)).map_or(self.user.clone(), |u| u.label().to_string());
+        let s = ellipsize(Face::Bold, 20.0, &format!("{}, {name}", tr("Tabik Pun")), (self.w - 120).min(520));
+        self.greeting = Some((s, Instant::now() + GREETING));
+    }
+    fn greeting_area(&self) -> Rect {
+        let w = self.greeting.as_ref().map_or(0, |g| text_width(Face::Bold, 20.0, &g.0)).max(text_width(Face::Ui, 44.0, TABIK_PUN)) + 88;
+        rect((self.w - w) / 2, (self.h - 150) * 2 / 5, w, 150)
+    }
+    fn end_greeting(&mut self) { if self.greeting.is_some() { let r = Self::outer(self.greeting_area()); self.damage(r); self.greeting = None } }
+
     fn toast_area(&self) -> Rect { rect(self.w - 360, BAR_H, 360, 330) }
 
     /// Run something on a window's app and carry out whatever it asks for.
@@ -356,6 +370,7 @@ impl Desktop {
                 self.user = user;
                 self.gate = None;
                 match first { Some(s) => { self.settings = s; self.apply_settings() } None => { self.settings = Settings::load(); self.show_settings() } }
+                self.greet();
                 if std::env::var_os("AMR_VOLATILE").is_some() { self.toast(tr("Penyimpanan tidak ditemukan. Berkas hilang saat komputer mati.")) }
                 if let Some(n) = self.news.take().and_then(|n| apps::update::notice(&n)) { self.toast_for(n, Duration::from_secs(12)) }
             }
@@ -560,6 +575,7 @@ impl Desktop {
         if self.touch() { return }
         let mods = self.mods;
         if let Some(g) = &mut self.gate { let o = g.key(key, mods, self.w, self.h); return self.gate_out(o) }
+        self.end_greeting();
         if self.confirm.is_some() {
             match key { Key::Enter => self.power(true), Key::Esc => self.power(false), _ => {} }
             return;
@@ -694,6 +710,7 @@ impl Desktop {
         if self.touch() { return }
         let (x, y) = self.mouse;
         if let Some(g) = &mut self.gate { if down { let o = g.click(x, y, self.w, self.h); self.gate_out(o) } return }
+        if down { self.end_greeting() }
         if !down {
             match std::mem::replace(&mut self.drag, Drag::None) {
                 Drag::Content { id } => if let Some(i) = self.index(id) {
@@ -805,6 +822,7 @@ impl Desktop {
         // Nobody can see what the programs or the clock in the bar would change.
         if let Some(s) = &mut self.saver { return s.tick(lang::now(self.settings.utc_offset)) }
         if let Some(g) = &mut self.gate { let o = g.tick(); self.gate_out(o) }
+        if self.greeting.as_ref().is_some_and(|g| now >= g.1) { self.end_greeting() }
         let n = self.toasts.len();
         self.toasts.retain(|t| now < t.1);
         if n != self.toasts.len() { self.damage(self.toast_area()) }
@@ -876,6 +894,7 @@ impl Desktop {
         if let Some(m) = &self.menu { panels.push(rect(m.rect.x - 30, 0, m.rect.w + 60, m.rect.bottom() + 40)) }
         if self.launcher.is_some() { panels.push(self.launcher_area()) }
         if !self.toasts.is_empty() { panels.push(self.toast_area()) }
+        if self.greeting.is_some() { panels.push(Self::outer(self.greeting_area())) }
         if self.confirm.is_some() { panels.push(self.confirm_area()) }
         loop {
             let before = d;
@@ -927,7 +946,14 @@ impl Desktop {
         }
         self.draw_bar();
         self.draw_launcher();
+        let r = self.greeting_area();
         let f = &mut self.frame;
+        if let Some((s, _)) = &self.greeting {
+            f.shadow(r, 18, SHADOW, 8, 70);
+            f.glass(r, 18, with_alpha(t.glass, 215));
+            f.text_center(rect(r.x, r.y + 22, r.w, 62), Face::Ui, 44.0, t.accent, TABIK_PUN);
+            f.text_center(rect(r.x, r.y + 96, r.w, 30), Face::Bold, 20.0, t.text, s);
+        }
         for (i, (s, _)) in self.toasts.iter().enumerate() {
             let r = rect(self.w - 336, BAR_H + 12 + i as i32 * 66, 320, 56);
             f.shadow(r, 13, 20, 4, 50);
@@ -1030,6 +1056,7 @@ impl Desktop {
     /// For tests: what the user would see or do by other means.
     pub fn front_title(&self) -> Option<String> { self.focused().map(|i| self.wins[i].app.title()) }
     pub fn clipboard(&self) -> &str { &self.clipboard }
+    pub fn greeting(&self) -> Option<&str> { self.greeting.as_ref().map(|g| g.0.as_str()) }
     pub fn notices(&self) -> Vec<&str> { self.toasts.iter().map(|t| t.0.as_str()).collect() }
     pub fn change_settings(&mut self, s: Settings) { self.settings = s; self.apply_settings() }
     /// Top-left corner of the front window.

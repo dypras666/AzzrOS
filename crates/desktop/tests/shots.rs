@@ -312,6 +312,7 @@ fn wizard() {
     settle(&mut d);
     let n = sys.made.lock().unwrap().clone().expect("an account was made");
     assert_eq!((n.host.as_str(), n.full.as_str(), n.user.as_str(), n.password.as_str(), n.autologin, n.settings.dark), ("sigeros-dapur", "Budi Santoso", "budi", "rahasia", false, true));
+    assert_eq!(d.greeting(), Some("Tabik Pun, budi"));
     shot(&d.frame, "wizard-5-desktop");
     assert_damage_is_complete(&mut d, "after the wizard");
 }
@@ -325,6 +326,7 @@ fn login_and_lock() {
     d.key(Key::Up); // the last of the three
     keys(&mut d, "salah\n");
     settle(&mut d);
+    assert!(d.greeting().is_none());
     shot(&d.frame, "login-wrong");
     cmd(&mut d, Key::Char(' '));
     d.open(AppKind::Calc, None);
@@ -337,6 +339,7 @@ fn login_and_lock() {
     cmd(&mut d, Key::Char('l'));
     settle(&mut d);
     let locked = d.frame.px.clone();
+    assert!(d.greeting().is_none());
     shot(&d.frame, "lock");
     for k in [Key::Esc, Key::Tab, Key::Enter] { d.key(k) }
     cmd(&mut d, Key::Char('q'));
@@ -347,7 +350,40 @@ fn login_and_lock() {
     keys(&mut d, "rahasia\n");
     settle(&mut d);
     assert!(d.front_rect().is_some(), "the calculator is still open");
+    assert!(d.greeting().is_none(), "only who logs in is greeted, not who comes back");
     assert_damage_is_complete(&mut d, "unlocked");
+}
+
+/// Who starts the computer is greeted, also when no password is asked for.
+#[test]
+fn tabik_pun() {
+    let fake = Fake::with(&[("budi", "Budi Santoso")]);
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    d.start(std::sync::Arc::new(Fake { users: std::sync::Mutex::new(fake.users.lock().unwrap().clone()), made: Default::default(), auto: Some("budi".into()) }));
+    settle(&mut d);
+    assert_eq!((d.locked(), d.greeting()), (false, Some("Tabik Pun, Budi Santoso")));
+    shot(&d.frame, "tabik-pun");
+    assert_damage_is_complete(&mut d, "the greeting");
+    // It goes away by itself, and leaves nothing behind.
+    std::thread::sleep(Duration::from_millis(3600));
+    d.tick();
+    assert!(d.greeting().is_none());
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "after the greeting");
+    // Or as soon as there is something to do.
+    for click_it in [false, true] {
+        d.start(fake.clone());
+        settle(&mut d);
+        shot(&d.frame, "tabik-pun-login");
+        keys(&mut d, "rahasia\n");
+        settle(&mut d);
+        assert!(d.greeting().is_some() && !d.locked());
+        if click_it { click(&mut d, 640, 300) } else { d.key(Key::Esc) }
+        assert!(d.greeting().is_none());
+        settle(&mut d);
+        assert_damage_is_complete(&mut d, "a greeting that was ended");
+    }
 }
 
 /// Nobody touches the computer for a while.

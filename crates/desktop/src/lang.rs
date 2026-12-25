@@ -192,7 +192,8 @@ const TEXT: &[[&str; 6]] = &[
     ["Versi ini tidak bisa berjalan di komputer ini.", "This version cannot run on this computer.", "Versi ini tidak boleh berjalan pada komputer ini.", "Esta versión no funciona en este equipo.", "Cette version ne marche pas sur cet ordinateur.", "Diese Version läuft nicht auf diesem Computer."],
     ["Koneksi terputus.", "The connection was lost.", "Sambungan terputus.", "Se perdió la conexión.", "La connexion a été perdue.", "Die Verbindung wurde getrennt."],
     ["Tidak ada koneksi internet.", "There is no internet connection.", "Tiada sambungan internet.", "No hay conexión a internet.", "Pas de connexion à Internet.", "Keine Internetverbindung."],
-    // Wizard, login and accounts
+    // Wizard, login and accounts. The greeting is Lampung in every language.
+    ["Tabik Pun", "Tabik Pun", "Tabik Pun", "Tabik Pun", "Tabik Pun", "Tabik Pun"],
     ["Selamat datang", "Welcome", "Selamat datang", "Te damos la bienvenida", "Bienvenue", "Willkommen"],
     ["Pilih bahasa untuk komputer ini.", "Choose the language of this computer.", "Pilih bahasa untuk komputer ini.", "Elige el idioma de este equipo.", "Choisissez la langue de cet ordinateur.", "Wähle die Sprache dieses Computers."],
     ["Komputer ini", "This computer", "Komputer ini", "Este equipo", "Cet ordinateur", "Dieser Computer"],

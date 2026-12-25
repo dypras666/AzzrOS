@@ -336,7 +336,8 @@ def sharing(dir):
         b.click(*dock_of(b)(5)); time.sleep(0.8); b.key("meta_l", "backspace"); b.key("tab"); b.key("meta_l", "backspace"); b.type(f"10.0.2.2:{screen}")
         b.key("tab"); b.key("meta_l", "backspace"); b.key("tab"); b.key("meta_l", "backspace"); b.type(key["screen"]); b.click(784, 335)
         a.wait(r"vncd: 1 watching", 10); time.sleep(1.5); b.shot("net-5-screen")
-        a.key("meta_l", "w"); time.sleep(0.4); b.click(580, 672); time.sleep(1); b.type("touch Dari-jauh\n"); time.sleep(1); b.shot("net-6-used")
+        # The other screen is shown smaller, in a window. Its dock has as many icons as it has programs.
+        x, y = dock_of(a)(1); a.key("meta_l", "w"); time.sleep(0.4); b.click(round(166 + x * 0.792), round(81 + y * 0.792)); time.sleep(1); b.type("touch Dari-jauh\n"); time.sleep(1); b.shot("net-6-used")
         check("Dari-jauh" in a.sh("ls /home/budi")[1], "mouse and keyboard work on the other screen")
         a.sh("echo screen=0 > /home/budi/.config/sharing.conf"); time.sleep(3); b.shot("net-7-ended")
         o = a.sh("cat /run/sharing-screen /run/sharing-files; ls /run")[1]; check(o.startswith("offoff") and not re.search(r"(?<!-)\bscreen\b", o), "switching it off ends the connection")
