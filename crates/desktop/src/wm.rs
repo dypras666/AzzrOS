@@ -63,6 +63,8 @@ pub struct Desktop {
     /// The wizard, login or lock screen. While there is one, nothing else is shown or gets any input.
     gate: Option<Gate>,
     sys: Option<Arc<dyn System>>,
+    /// What happened to an update at this start; shown to the first who logs in.
+    pub news: Option<String>,
     user: String,
     pub on_power: Box<dyn Fn(Power)>,
     pub save_settings: bool,
@@ -83,7 +85,7 @@ impl Desktop {
             w, h, frame: Canvas::new(w, h), wall: wallpaper::draw(settings.wallpaper, w, h), wins: vec![], next_id: 1, dirty: rect(0, 0, w, h),
             settings, clipboard: String::new(), mouse: (w / 2, h / 2), mods: Mods::default(), drag: Drag::None, last_down: (now, -99, -99, 0),
             hovered: None, dock_hot: false, menu: None, launcher: None, confirm: None, toasts: vec![], clock: String::new(), last_tick: now,
-            gate: None, sys: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
+            gate: None, sys: None, news: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
         };
         d.clock = d.clock_text();
         d
@@ -222,8 +224,10 @@ impl Desktop {
         self.tile(i, rect(if right { a.w / 2 } else { 0 }, a.y, a.w / 2, a.h));
     }
 
-    pub fn toast(&mut self, s: impl Into<String>) {
-        self.toasts.push((s.into(), Instant::now()));
+    pub fn toast(&mut self, s: impl Into<String>) { self.toast_for(s, TOAST) }
+    /// For what nobody asked for just now, such as news right after the start, which takes longer to notice.
+    pub fn toast_for(&mut self, s: impl Into<String>, time: Duration) {
+        self.toasts.push((s.into(), Instant::now() + time));
         if self.toasts.len() > 4 { self.toasts.remove(0); }
         self.damage(self.toast_area());
     }
@@ -304,6 +308,7 @@ impl Desktop {
                 self.gate = None;
                 match first { Some(s) => { self.settings = s; self.apply_settings() } None => { self.settings = Settings::load(); self.show_settings() } }
                 if std::env::var_os("AMR_VOLATILE").is_some() { self.toast(tr("Penyimpanan tidak ditemukan. Berkas hilang saat komputer mati.")) }
+                if let Some(n) = self.news.take().and_then(|n| apps::update::notice(&n)) { self.toast_for(n, Duration::from_secs(12)) }
             }
             Out::Unlock => { self.gate = None; self.redraw_all() }
             Out::Power(p) => (self.on_power)(p),
@@ -710,7 +715,7 @@ impl Desktop {
         let now = Instant::now();
         if let Some(g) = &mut self.gate { let o = g.tick(); self.gate_out(o) }
         let n = self.toasts.len();
-        self.toasts.retain(|t| now - t.1 < TOAST);
+        self.toasts.retain(|t| now < t.1);
         if n != self.toasts.len() { self.damage(self.toast_area()) }
         if now - self.last_tick >= Duration::from_secs(1) {
             self.last_tick = now;

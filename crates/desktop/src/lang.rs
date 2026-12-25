@@ -160,25 +160,48 @@ const TEXT: &[[&str; 6]] = &[
     ["Malam", "Night", "Malam", "Noche", "Nuit", "Nacht"],
     ["WIB +7, WITA +8, WIT +9", "Jakarta +7, Singapore +8, Tokyo +9", "Malaysia +8, Jakarta +7", "Sin horario de verano automático", "Pas d’heure d’été automatique", "Keine automatische Sommerzeit"],
     ["Belum tersambung. Colokkan kabel LAN.", "Not connected. Plug in a network cable.", "Belum bersambung. Pasangkan kabel LAN.", "Sin conexión. Conecta un cable de red.", "Non connecté. Branchez un câble réseau.", "Nicht verbunden. Bitte Netzwerkkabel anschließen."],
-    // Kernel updates
-    ["Sedang dipakai", "In use", "Sedang digunakan", "En uso", "Utilisé", "In Benutzung"],
-    ["Bawaan", "Built in", "Terbina dalam", "Incluido", "D’origine", "Mitgeliefert"],
+    // Updates
     ["Stabil", "Stable", "Stabil", "Estable", "Stable", "Stabil"],
     ["Terbaru", "Latest", "Terkini", "Reciente", "Récent", "Neueste"],
     ["Periksa", "Check", "Semak", "Buscar", "Vérifier", "Suchen"],
     ["Pasang", "Install", "Pasang", "Instalar", "Installer", "Installieren"],
-    ["Pakai Bawaan", "Use Built-in", "Guna Asal", "Usar incluido", "Noyau d’origine", "Original nutzen"],
     ["Memeriksa…", "Checking…", "Menyemak…", "Buscando…", "Vérification…", "Suche läuft…"],
     ["Mengunduh {}%", "Downloading {}%", "Memuat turun {}%", "Descargando {} %", "Téléchargement {} %", "Laden: {} %"],
     ["Membongkar {}%", "Unpacking {}%", "Membongkar {}%", "Descomprimiendo {} %", "Décompression {} %", "Entpacken: {} %"],
     ["Memasang {}%", "Installing {}%", "Memasang {}%", "Instalando {} %", "Installation {} %", "Installieren: {} %"],
-    ["Tersedia: {}", "Available: {}", "Tersedia: {}", "Disponible: {}", "Disponible : {}", "Verfügbar: {}"],
-    ["Kernel ini sudah yang terbaru.", "This kernel is up to date.", "Kernel ini sudah yang terkini.", "Este kernel está actualizado.", "Ce noyau est à jour.", "Dieser Kernel ist aktuell."],
     ["{} dipakai setelah mulai ulang.", "{} will be used after a restart.", "{} digunakan selepas mula semula.", "{} se usará tras reiniciar.", "{} sera utilisé au redémarrage.", "{} wird nach dem Neustart benutzt."],
-    ["Kernel bawaan dipakai setelah mulai ulang.", "The built-in kernel will be used after a restart.", "Kernel asal digunakan selepas mula semula.", "El kernel incluido se usará tras reiniciar.", "Le noyau d’origine sera utilisé au redémarrage.", "Nach dem Neustart läuft der Original-Kernel."],
-    ["{} gagal dijalankan dan tidak dipakai.", "{} failed to start and is not used.", "{} gagal dimulakan dan tidak digunakan.", "{} no arrancó y no se usa.", "{} n’a pas démarré ; il n’est pas utilisé.", "{} startete nicht und wird nicht benutzt."],
     ["Gagal: {}", "Failed: {}", "Gagal: {}", "Error: {}", "Échec : {}", "Fehler: {}"],
-    ["Bila kernel baru gagal, yang lama dipakai lagi otomatis.", "If a new kernel fails, the old one returns by itself.", "Jika kernel baharu gagal, yang lama digunakan semula.", "Si el nuevo kernel falla, vuelve el anterior.", "Si le nouveau noyau échoue, l’ancien revient.", "Startet ein neuer Kernel nicht, kommt der alte zurück."],
+    ["Pembaruan", "Updates", "Kemas Kini", "Actualizaciones", "Mises à jour", "Updates"],
+    ["Jeda", "Pause", "Jeda", "Pausar", "Pause", "Pause"],
+    ["Lanjutkan", "Resume", "Sambung", "Continuar", "Reprendre", "Fortsetzen"],
+    ["Batalkan", "Cancel", "Batalkan", "Cancelar", "Annuler", "Abbrechen"],
+    ["Yakin?", "Are you sure?", "Pasti?", "¿Seguro?", "Vraiment ?", "Sicher?"],
+    ["Versi Sebelumnya", "Previous Version", "Versi Terdahulu", "Versión anterior", "Version précédente", "Frühere Version"],
+    ["Rincian", "Details", "Butiran", "Detalles", "Détails", "Details"],
+    ["Kernel Linux", "Linux Kernel", "Kernel Linux", "Kernel Linux", "Noyau Linux", "Linux-Kernel"],
+    ["Belum diperiksa", "Not checked yet", "Belum disemak", "Sin comprobar", "Pas encore vérifié", "Noch nicht geprüft"],
+    ["Sudah terbaru", "Up to date", "Sudah terkini", "Actualizado", "À jour", "Aktuell"],
+    ["Perbaikan keamanan", "Security fix", "Pembaikan keselamatan", "Corrección de seguridad", "Correctif de sécurité", "Sicherheitskorrektur"],
+    ["Perbaikan", "Patch", "Pembaikan", "Corrección", "Correctif", "Fehlerkorrektur"],
+    ["Versi baru", "New version", "Versi baharu", "Nueva versión", "Nouvelle version", "Neue Version"],
+    ["Pembaruan tersedia.", "Updates are available.", "Kemas kini tersedia.", "Hay actualizaciones.", "Des mises à jour sont disponibles.", "Updates sind verfügbar."],
+    ["Semua sudah terbaru. Diperiksa pukul {}.", "Everything is up to date. Checked at {}.", "Semuanya terkini. Disemak pada {}.", "Todo está actualizado. Comprobado a las {}.", "Tout est à jour. Vérifié à {}.", "Alles ist aktuell. Geprüft um {}."],
+    ["{} belum selesai", "{} is not finished", "{} belum selesai", "{} sin terminar", "{} : inachevé", "{} ist nicht fertig"],
+    ["Koneksi terputus. Mencoba lagi sendiri…", "Connection lost. Trying again by itself…", "Sambungan terputus. Mencuba lagi sendiri…", "Conexión perdida. Reintentando…", "Connexion perdue. Nouvel essai…", "Verbindung verloren. Neuer Versuch…"],
+    ["versi bawaan", "the built-in version", "versi asal", "la versión incluida", "la version d’origine", "die Originalversion"],
+    ["Bila versi baru gagal, versi sebelumnya dipakai lagi otomatis.", "If a new version fails, the previous one returns by itself.", "Jika versi baharu gagal, versi terdahulu digunakan semula.", "Si la nueva versión falla, vuelve la anterior.", "Si la nouvelle version échoue, la précédente revient.", "Startet eine neue Version nicht, kommt die frühere zurück."],
+    ["{} gagal dijalankan. Versi sebelumnya dipakai lagi.", "{} did not work. The previous version is back.", "{} gagal dijalankan. Versi terdahulu digunakan semula.", "{} no funcionó. Ha vuelto la versión anterior.", "{} n’a pas fonctionné. La version précédente est revenue.", "{} lief nicht. Die frühere Version ist zurück."],
+    ["Sekarang memakai {}.", "Now running {}.", "Kini menggunakan {}.", "Ahora se usa {}.", "{} est maintenant utilisé.", "Jetzt läuft {}."],
+    ["Pembaruan belum selesai. Lanjutkan di Pengaturan.", "An update is not finished. Resume it in Settings.", "Kemas kini belum selesai. Sambung dalam Tetapan.", "Hay una actualización sin terminar. Continúala en Ajustes.", "Une mise à jour est inachevée. Reprenez-la dans Réglages.", "Ein Update ist nicht fertig. In den Einstellungen fortsetzen."],
+    ["Server pembaruan AzzrOS belum diatur.", "No AzzrOS update server is set.", "Pelayan kemas kini AzzrOS belum ditetapkan.", "No hay servidor de AzzrOS configurado.", "Aucun serveur AzzrOS n’est défini.", "Kein AzzrOS-Server eingestellt."],
+    ["Hanya admin yang bisa memasang pembaruan.", "Only administrators can install updates.", "Hanya pentadbir boleh memasang kemas kini.", "Solo un administrador puede instalar actualizaciones.", "Seul un administrateur peut installer les mises à jour.", "Nur Administratoren können Updates installieren."],
+    ["Ruang disk tidak cukup.", "There is not enough disk space.", "Ruang cakera tidak mencukupi.", "No hay espacio suficiente en el disco.", "L’espace disque est insuffisant.", "Zu wenig Speicherplatz."],
+    ["Tidak ada disk untuk menyimpan pembaruan.", "There is no disk to keep updates on.", "Tiada cakera untuk menyimpan kemas kini.", "No hay disco para guardar actualizaciones.", "Aucun disque pour garder les mises à jour.", "Kein Speicher für Updates vorhanden."],
+    ["Isi unduhan tidak asli. Coba lagi nanti.", "The download is not genuine. Try again later.", "Muat turun tidak tulen. Cuba lagi nanti.", "La descarga no es auténtica. Inténtalo más tarde.", "Le téléchargement n’est pas authentique. Réessayez plus tard.", "Der Download ist nicht echt. Später erneut versuchen."],
+    ["Versi baru masih diuji. Coba lagi sebentar.", "The new version is still being tested. Try again shortly.", "Versi baharu masih diuji. Cuba sebentar lagi.", "La nueva versión aún se está probando. Inténtalo en un momento.", "La nouvelle version est encore à l’essai. Réessayez bientôt.", "Die neue Version wird noch geprüft. Gleich erneut versuchen."],
+    ["Versi ini tidak bisa berjalan di komputer ini.", "This version cannot run on this computer.", "Versi ini tidak boleh berjalan pada komputer ini.", "Esta versión no funciona en este equipo.", "Cette version ne marche pas sur cet ordinateur.", "Diese Version läuft nicht auf diesem Computer."],
+    ["Koneksi terputus.", "The connection was lost.", "Sambungan terputus.", "Se perdió la conexión.", "La connexion a été perdue.", "Die Verbindung wurde getrennt."],
+    ["Tidak ada koneksi internet.", "There is no internet connection.", "Tiada sambungan internet.", "No hay conexión a internet.", "Pas de connexion à Internet.", "Keine Internetverbindung."],
     // Wizard, login and accounts
     ["Selamat datang", "Welcome", "Selamat datang", "Te damos la bienvenida", "Bienvenue", "Willkommen"],
     ["Pilih bahasa untuk komputer ini.", "Choose the language of this computer.", "Pilih bahasa untuk komputer ini.", "Elige el idioma de este equipo.", "Choisissez la langue de cet ordinateur.", "Wähle die Sprache dieses Computers."],
@@ -237,8 +260,8 @@ const TEXT: &[[&str; 6]] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    const SOURCES: [&str; 14] = [include_str!("apps/users.rs"), include_str!("gate.rs"), include_str!("app.rs"), include_str!("wm.rs"), include_str!("linux.rs"), include_str!("wallpaper.rs"), include_str!("apps/mod.rs"), include_str!("apps/files.rs"),
-        include_str!("apps/editor.rs"), include_str!("apps/calc.rs"), include_str!("apps/monitor.rs"), include_str!("apps/settings.rs"), include_str!("apps/about.rs"), include_str!("apps/terminal.rs")];
+    const SOURCES: [&str; 15] = [include_str!("apps/users.rs"), include_str!("gate.rs"), include_str!("app.rs"), include_str!("wm.rs"), include_str!("linux.rs"), include_str!("wallpaper.rs"), include_str!("apps/mod.rs"), include_str!("apps/files.rs"),
+        include_str!("apps/editor.rs"), include_str!("apps/calc.rs"), include_str!("apps/monitor.rs"), include_str!("apps/settings.rs"), include_str!("apps/about.rs"), include_str!("apps/terminal.rs"), include_str!("apps/update.rs")];
     #[test] fn every_text_is_translated() {
         for s in SOURCES { for f in ["tr(\"", "trf(\""] { for p in s.split(f).skip(1) {
             let k = p.split('"').next().unwrap();
@@ -255,6 +278,7 @@ mod tests {
     #[test] fn the_fonts_have_every_letter() {
         let dates = (0..LANGS.len()).flat_map(|l| { set_lang(l); (0..12).map(month).chain((0..7).map(day)).collect::<Vec<_>>() });
         let all: String = TEXT.iter().flatten().copied().chain(LANGS.iter().map(|l| l.1)).chain(dates).collect();
-        for c in all.chars() { assert!(crate::gfx::has_glyph(c), "the font lacks {c:?}") }
+        // Signs between them on the updates page.
+        for c in all.chars().chain("·•/".chars()) { assert!(crate::gfx::has_glyph(c), "the font lacks {c:?}") }
     }
 }

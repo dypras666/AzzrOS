@@ -49,6 +49,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bootstate"
+version = "0.1.0"
+
+[[package]]
 name = "byteorder"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -309,6 +313,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mkrepo"
+version = "0.1.0"
+dependencies = [
+ "bootstate",
+ "kpkg",
+ "lzma-rust2",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -341,6 +355,7 @@ name = "os"
 version = "0.1.0"
 dependencies = [
  "accounts",
+ "bootstate",
  "desktop",
  "fatfs",
  "gptlite",

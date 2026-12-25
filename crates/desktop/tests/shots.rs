@@ -1,36 +1,9 @@
 //! Drives the desktop without a screen; set SHOTS=dir to keep pictures of it.
-use desktop::{app::*, gfx::Canvas, wm::*};
+use desktop::{app::*, wm::*};
 use std::time::{Duration, Instant};
 
-fn settle(d: &mut Desktop) {
-    let end = Instant::now() + Duration::from_millis(400);
-    while Instant::now() < end {
-        for (id, _) in d.fds() { d.readable(id) }
-        d.tick();
-        d.render();
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-fn shot(c: &Canvas, name: &str) {
-    let Ok(dir) = std::env::var("SHOTS") else { return };
-    let f = std::fs::File::create(format!("{dir}/{name}.png")).unwrap();
-    let mut e = png::Encoder::new(f, c.w as u32, c.h as u32);
-    e.set_color(png::ColorType::Rgb);
-    let data: Vec<u8> = c.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
-    e.write_header().unwrap().write_image_data(&data).unwrap();
-}
-fn click(d: &mut Desktop, x: i32, y: i32) { d.pointer(x, y); d.button(true, false); d.button(false, false) }
-fn keys(d: &mut Desktop, s: &str) { for c in s.chars() { d.key(if c == '\n' { Key::Enter } else { Key::Char(c) }) } }
-fn cmd(d: &mut Desktop, k: Key) { d.set_mods(Mods { cmd: true, ..Default::default() }); d.key(k); d.set_mods(Mods::default()) }
-
-/// Partial redraws must give exactly what a full redraw gives.
-fn assert_damage_is_complete(d: &mut Desktop, what: &str) {
-    let part = d.frame.px.clone();
-    d.redraw_all();
-    d.render();
-    let bad = part.iter().zip(&d.frame.px).filter(|(a, b)| a != b).count();
-    assert_eq!(bad, 0, "{what}: {bad} pixels were left stale");
-}
+mod common;
+use common::*;
 
 #[test]
 fn a_session() {
@@ -154,7 +127,7 @@ fn screen_changes_size() {
 /// Every program in every language; in a debug build this also fails if a button is too small for its text.
 #[test]
 fn all_languages() {
-    std::env::set_var("AMR_KERNEL", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/kernel.sh"));
+    std::env::set_var("AMR_UPDATE", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/update.sh"));
     // Theme, language and fonts belong to a thread, so the languages can take their turns at the same time.
     std::thread::scope(|t| for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() { t.spawn(move || {
         let mut d = Desktop::new(1280, 800, Settings { lang: i, ..Default::default() });
@@ -173,9 +146,9 @@ fn all_languages() {
         click(&mut d, x + 60, y + 38 + 24 + 5 * 34);
         std::thread::sleep(Duration::from_millis(900));
         settle(&mut d);
-        click(&mut d, x + 250, y + 38 + 316); // check
-        for _ in 0..3 { settle(&mut d) }
-        shot(&d.frame, &format!("lang-{code}-kernel"));
+        click(&mut d, x + 250, y + 38 + 368); // check
+        for _ in 0..4 { settle(&mut d) }
+        shot(&d.frame, &format!("lang-{code}-updates"));
         click(&mut d, 80, 10);
         settle(&mut d);
         d.key(Key::Esc);

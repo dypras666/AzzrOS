@@ -1,7 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/accounts", "crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg"]
+members = ["crates/accounts", "crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg", "crates/bootstate", "crates/mkrepo"]
 exclude = ["crates/loader", "upstream"]
+
+# The version of AzzrOS. Updates compare it, so each published one is higher than the last.
+[workspace.package]
+version = "0.1.0"
 
 [profile.release]
 opt-level = "s"

@@ -1,6 +1,6 @@
 [package]
 name = "os"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 
 [[bin]]
@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 accounts = { path = "../accounts" }
+bootstate = { path = "../bootstate" }
 desktop = { path = "../desktop" }
 kpkg = { path = "../kpkg" }
 libc = "0.2"
