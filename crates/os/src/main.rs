@@ -10,11 +10,13 @@
 #[cfg(target_os = "linux")] mod smbd;
 #[cfg(target_os = "linux")] mod vncd;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))] mod dhcp;
+mod fetch;
 mod glob;
 mod http;
 mod kernel;
 mod sh;
 mod tools;
+mod update;
 
 fn main() {
     let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();

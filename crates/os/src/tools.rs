@@ -7,7 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const NAMES: &[&str] = &["sh", "ls", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "echo", "printf", "pwd", "grep", "head", "tail", "wc", "sort", "uniq", "find", "du", "df", "ps", "kill",
-    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "smb", "remote", "kernel", "reboot", "poweroff", "help",
+    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "smb", "remote", "update", "kernel", "reboot", "poweroff", "help",
     "login", "id", "whoami", "passwd", "su", "sudo", "useradd", "userdel", "usermod", "chkpwd"];
 
 type R = Result<i32, String>;
@@ -33,9 +33,8 @@ pub fn run(name: &str, a: &[String]) -> i32 {
     if let Ok(n) = std::ffi::CString::new(name) { unsafe { libc::prctl(libc::PR_SET_NAME, n.as_ptr()); } }
     let r = match name {
         "desktop" => desktop(),
-        // Said here, because without root's rights it could only fail later and less clearly.
-        "kernel" if a.iter().any(|x| x == "update" || x == "rollback") && unsafe { libc::geteuid() } != 0 => Err(accounts::Error::NotAllowed.to_string()),
-        "kernel" => crate::kernel::main(a),
+        "kernel" => crate::update::kernel_main(a),
+        "update" => crate::update::main(a),
         #[cfg(target_os = "linux")] "netd" => Ok(crate::net::run()),
         #[cfg(target_os = "linux")] "inputd" => desktop::linux::inputd().map(|_| 0).map_err(|e| e.to_string()),
         #[cfg(target_os = "linux")] "smbd" => Ok(crate::smbd::run()),

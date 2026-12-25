@@ -254,6 +254,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bootstate"
+version = "0.1.0"
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1591,6 +1595,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mkrepo"
+version = "0.1.0"
+dependencies = [
+ "bootstate",
+ "kpkg",
+ "lzma-rust2",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "net"
 version = "0.1.0"
 dependencies = [
@@ -1695,6 +1709,7 @@ name = "os"
 version = "0.1.0"
 dependencies = [
  "accounts",
+ "bootstate",
  "desktop",
  "fatfs",
  "gptlite",

@@ -15,20 +15,19 @@ use std::time::Duration;
 type R = Result<i32, String>;
 
 /// Tools that keep root's rights when somebody else starts them. Each decides for itself what its caller may do.
-const TRUSTED: [&str; 8] = ["sudo", "su", "passwd", "chkpwd", "poweroff", "reboot", "kernel", "smb"];
+const TRUSTED: [&str; 9] = ["sudo", "su", "passwd", "chkpwd", "poweroff", "reboot", "update", "kernel", "smb"];
 static CALLER: AtomicU32 = AtomicU32::new(0);
 pub fn caller() -> u32 { CALLER.load(Ordering::Relaxed) }
+/// Whether whoever started this tool may change the system.
+pub fn may_administer() -> bool { let s = Store::system(); caller() == 0 || s.by_uid(caller()).is_some_and(|u| s.is_admin(&u.name)) }
 
 /// The file is setuid root for the sake of the tools above; all others give that up here, before they do anything.
 pub fn confine(name: &str) {
     let (real, effective) = unsafe { (libc::getuid(), libc::geteuid()) };
     CALLER.store(real, Ordering::Relaxed);
     if real == effective { return }
-    let store = Store::system();
-    // Kernels are signed, so an administrator may replace one without being asked for a password.
-    let trusted = TRUSTED.contains(&name) && (name != "kernel" || store.by_uid(real).is_some_and(|u| store.is_admin(&u.name)));
     let ok = unsafe {
-        if trusted {
+        if TRUSTED.contains(&name) {
             let keep: Vec<_> = ["TERM", "AMR_VOLATILE"].iter().filter_map(|k| Some((*k, std::env::var_os(k)?))).collect();
             for (k, _) in std::env::vars_os() { std::env::remove_var(k) }
             for (k, v) in keep { std::env::set_var(k, v) }

@@ -33,7 +33,7 @@ struct Win {
 #[derive(Clone, Copy, PartialEq)]
 enum Drag { None, Move { id: u32, dx: i32, dy: i32 }, Resize { id: u32, left: bool, right: bool, bottom: bool, from: Rect, x: i32, y: i32 }, Content { id: u32 } }
 
-struct OpenMenu { index: usize, rect: Rect, hover: Option<usize> }
+struct OpenMenu { index: usize, rect: Rect, hover: Option<usize>, /** Opened at the pointer, not from the bar. */ popup: bool }
 
 struct Launcher { query: String, files: Vec<PathBuf>, hits: Vec<Hit>, sel: usize }
 #[derive(Clone)]
@@ -63,6 +63,8 @@ pub struct Desktop {
     /// The wizard, login or lock screen. While there is one, nothing else is shown or gets any input.
     gate: Option<Gate>,
     sys: Option<Arc<dyn System>>,
+    /// What happened to an update at this start; shown to the first who logs in.
+    pub news: Option<String>,
     user: String,
     pub on_power: Box<dyn Fn(Power)>,
     pub save_settings: bool,
@@ -83,7 +85,7 @@ impl Desktop {
             w, h, frame: Canvas::new(w, h), wall: wallpaper::draw(settings.wallpaper, w, h), wins: vec![], next_id: 1, dirty: rect(0, 0, w, h),
             settings, clipboard: String::new(), mouse: (w / 2, h / 2), mods: Mods::default(), drag: Drag::None, last_down: (now, -99, -99, 0),
             hovered: None, dock_hot: false, menu: None, launcher: None, confirm: None, toasts: vec![], clock: String::new(), last_tick: now,
-            gate: None, sys: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
+            gate: None, sys: None, news: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
         };
         d.clock = d.clock_text();
         d
@@ -226,8 +228,10 @@ impl Desktop {
         self.tile(i, rect(if right { a.w / 2 } else { 0 }, a.y, a.w / 2, a.h));
     }
 
-    pub fn toast(&mut self, s: impl Into<String>) {
-        self.toasts.push((s.into(), Instant::now()));
+    pub fn toast(&mut self, s: impl Into<String>) { self.toast_for(s, TOAST) }
+    /// For what nobody asked for just now, such as news right after the start, which takes longer to notice.
+    pub fn toast_for(&mut self, s: impl Into<String>, time: Duration) {
+        self.toasts.push((s.into(), Instant::now() + time));
         if self.toasts.len() > 4 { self.toasts.remove(0); }
         self.damage(self.toast_area());
     }
@@ -248,6 +252,8 @@ impl Desktop {
                 Action::Toast(s) => self.toast(s),
                 Action::SettingsChanged => self.apply_settings(),
                 Action::Restart => { self.confirm = Some(Power::Reboot); self.damage_all() }
+                // After the system's menu and the program's come the app's own.
+                Action::ContextMenu => if self.index(id).is_some() && self.index(id) == self.focused() { self.open_menu(2, Some(self.mouse)) },
             }
         }
     }
@@ -309,6 +315,7 @@ impl Desktop {
                 self.gate = None;
                 match first { Some(s) => { self.settings = s; self.apply_settings() } None => { self.settings = Settings::load(); self.show_settings() } }
                 if std::env::var_os("AMR_VOLATILE").is_some() { self.toast(tr("Penyimpanan tidak ditemukan. Berkas hilang saat komputer mati.")) }
+                if let Some(n) = self.news.take().and_then(|n| apps::update::notice(&n)) { self.toast_for(n, Duration::from_secs(12)) }
             }
             Out::Unlock => { self.gate = None; self.redraw_all() }
             Out::Power(p) => (self.on_power)(p),
@@ -348,14 +355,20 @@ impl Desktop {
 
     fn item_h(m: &MenuItem) -> i32 { if m.label == "-" { 11 } else { 25 } }
 
-    fn open_menu(&mut self, index: usize) {
+    /// Open a menu under its title, or at a point on the screen.
+    fn open_menu(&mut self, index: usize, at: Option<(i32, i32)>) {
         let t = self.menu_titles()[index];
         let items = &self.menus()[index].1;
         let w = items.iter().map(|m| text_width(Face::Ui, 13.0, &m.label) + if m.key.is_some() { 90 } else { 44 }).max().unwrap_or(0).max(170);
         let h = items.iter().map(Self::item_h).sum::<i32>() + 12;
         self.close_menu();
-        self.menu = Some(OpenMenu { index, rect: rect(t.x, BAR_H + 3, w, h), hover: None });
-        self.damage(rect(t.x - 30, 0, w + 60, BAR_H + h + 40));
+        let (x, y) = match at {
+            None => (t.x, BAR_H + 3),
+            // On the other side of the pointer where there is no room.
+            Some((x, y)) => (if x + w > self.w { (x - w).max(0) } else { x }, if y + h > self.h { (y - h).max(BAR_H) } else { y }),
+        };
+        self.menu = Some(OpenMenu { index, rect: rect(x, y, w, h), hover: None, popup: at.is_some() });
+        self.damage(rect(x - 30, 0, w + 60, y + h + 40));
         self.damage(rect(0, 0, self.w, BAR_H));
     }
 
@@ -605,7 +618,7 @@ impl Desktop {
             return;
         }
         if let Some(m) = &self.menu {
-            if let Some(i) = self.menu_titles().iter().position(|r| r.contains(x, y)) { if i != m.index { self.open_menu(i) } return }
+            if let Some(i) = self.menu_titles().iter().position(|r| r.contains(x, y)) { if i != m.index { self.open_menu(i, None) } return }
             let h = self.menu_hit(x, y);
             if let Some(m) = &mut self.menu { if m.hover != h { m.hover = h; let r = m.rect; self.damage(r) } }
             return;
@@ -659,7 +672,7 @@ impl Desktop {
             return self.close_menu();
         }
         if y < BAR_H {
-            if let Some(i) = self.menu_titles().iter().position(|r| r.contains(x, y)) { self.open_menu(i) }
+            if let Some(i) = self.menu_titles().iter().position(|r| r.contains(x, y)) { self.open_menu(i, None) }
             return;
         }
         if self.in_dock(x, y) {
@@ -724,7 +737,7 @@ impl Desktop {
         let now = Instant::now();
         if let Some(g) = &mut self.gate { let o = g.tick(); self.gate_out(o) }
         let n = self.toasts.len();
-        self.toasts.retain(|t| now - t.1 < TOAST);
+        self.toasts.retain(|t| now < t.1);
         if n != self.toasts.len() { self.damage(self.toast_area()) }
         if now - self.last_tick >= Duration::from_secs(1) {
             self.last_tick = now;
@@ -874,7 +887,7 @@ impl Desktop {
 
     fn draw_bar(&mut self) {
         let t = theme();
-        let (titles, menus, open) = (self.menu_titles(), self.menus(), self.menu.as_ref().map(|m| m.index));
+        let (titles, menus, open) = (self.menu_titles(), self.menus(), self.menu.as_ref().filter(|m| !m.popup).map(|m| m.index));
         let f = &mut self.frame;
         f.glass(rect(0, 0, self.w, BAR_H), 0, t.glass);
         for (i, r) in titles.iter().enumerate() {

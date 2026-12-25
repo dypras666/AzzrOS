@@ -2,8 +2,9 @@
 """Boot build/amrbianos-test.img in QEMU and use it: wizard, accounts, serial shell, mouse, keyboard, disk, network, sharing.
 That image is the normal one plus a serial console:
   ./build.sh vm "loglevel=4 console=tty0 console=ttyAMA0 panic=10" && mv build/amrbianos-vm.img build/amrbianos-test.img
-Pictures go to the directory given as the first argument. With "kernel" as the second argument it tests
-kernel updates instead, which downloads about 90 MB."""
+Pictures go to the directory given as the first argument. After it, name scenarios to run only those: fresh, session,
+upgrade, and kernel, which is left out otherwise because it downloads about 90 MB. They run at the same time, half a
+gigabyte of memory each; on a busy computer name one or two."""
 import json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -253,9 +254,9 @@ def session(dir):
         vm.key("meta_l", "l"); time.sleep(0.5); vm.type("touch bocor\n"); time.sleep(2.2); vm.shot("vm-3-locked")
         vm.type("rahasia\n"); time.sleep(1.5); vm.type("touch terbuka\n"); time.sleep(0.5)
         c, o = vm.sh("ls /home/budi"); check("bocor" not in o and "terbuka" in o, "the lock holds, and opens with the password")
-        # The settings window is at 336,132 here. Kernel page: look for a newer one, which needs root's help. Language page: English.
+        # The settings window is at 336,132 here. Updates page: it opens with what root knows. Language page.
         vm.click(*dock(6)); time.sleep(0.8); vm.click(396, 400); time.sleep(0.6); vm.shot("vm-4-users")
-        vm.click(396, 366); time.sleep(1.5); vm.shot("vm-4-kernel")
+        vm.click(396, 366); time.sleep(1.5); vm.shot("vm-4-updates")
         vm.click(396, 332); time.sleep(0.5); vm.shot("vm-4-language")
         vm.key("meta_l", "spc"); time.sleep(0.4); vm.type("dari"); vm.shot("vm-5-launcher"); vm.key("esc")
         # The window changes size while programs are open. Sizes too fine to read are halved.
@@ -360,9 +361,9 @@ def kernel_updates(dir):
     try:
         vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
         vm.wait(r"net: \w+ has 10\.0\.2\.15")
-        c, o = vm.sh("su budi -c 'kernel check edge'", 60); check(c == 0 and "available: 7." in o, "a newer kernel is found", o.strip().split("\n")[-1])
+        c, o = vm.sh("su budi -c 'kernel check edge'", 60); check(c == 0 and re.search(r"available: +kernel 7\.", o) and "update install --edge" in o, "a newer kernel is found", o.strip().split("\n")[-1])
         t = time.time(); c, o = vm.sh("su budi -c 'id -u; kernel update edge'", 300); check(c == 0 and "1000" in o and "is installed" in o, "an administrator can install it", f"{time.time() - t:.0f}s")
-        check("after restart: 7." in vm.sh("kernel")[1], "it waits for a restart")
+        check("after restart:  kernel 7." in vm.sh("kernel")[1], "it waits for a restart")
         vm.sh("cp /data/boot/state /data/boot/fresh; echo simpan > /home/budi/tetap.txt")
         vm.poweroff()
     finally:
@@ -390,8 +391,10 @@ def new_kernel(dir):
         check("simpan" in vm.sh("cat /home/budi/tetap.txt")[1], "screen, network, accounts and files work with it")
         check(not re.search(r"\nmodule \w+: ", vm.log[at:]) and "virtio_gpu" in vm.sh("lsmod")[1] and vm.sh("dmesg | grep disagrees")[0] == 1, "its own drivers are loaded")
         vm.shot("kernel-new")
-        vm.wait(r"the new kernel works", 30, at); check("good" in vm.sh("cat /data/boot/state")[1], "it is confirmed after a while")
+        vm.wait(r"the new version works", 30, at); check("good" in vm.sh("cat /data/boot/state")[1], "it is confirmed after a while")
         restart(vm); check(bool(re.search(NEW, vm.sh("uname -r")[1])), "it is used again at the next start")
+        c, o = vm.sh("su budi -c 'update rollback'"); check(c == 0 and "built-in version" in o, "an administrator can go back by hand", o.strip().split("\n")[-1])
+        restart(vm); check(bool(re.search(OLD, vm.sh("uname -r")[1])), "and the built-in kernel runs after that")
         vm.poweroff(); check(vm.p.returncode == 0, "power off")
     finally:
         vm.p.kill()
@@ -403,13 +406,13 @@ def bad_kernel(dir):
         # A new kernel that never gets as far as a working desktop: cut the power before it is confirmed.
         vm.wait(r"init: ready", 40)
         vm.p.kill(); vm.p.wait(); vm = VM(dir); vm.login("budi", "rahasia", root=True); got = vm.sh("uname -r")[1]
-        check(bool(re.search(OLD, got)), "a kernel that failed is replaced by the built-in one", got.strip().split("\n")[-1]); check("failed to start" in vm.sh("kernel")[1], "and reported")
+        check(bool(re.search(OLD, got)), "a kernel that failed is replaced by the built-in one", got.strip().split("\n")[-1]); check("failed, unused: kernel 7." in vm.sh("kernel")[1], "and reported")
         restart(vm); check(bool(re.search(OLD, vm.sh("uname -r")[1])), "and not tried again")
         # Damage on the disk must not stop the computer from starting either.
         vm.sh("cp /data/boot/fresh /data/boot/state; echo x >> /data/boot/drivers-7*; echo x > /data/boot/kernel-7*; sync")
         restart(vm); check(bool(re.search(OLD, vm.sh("uname -r")[1])), "a damaged kernel file is passed over")
         vm.sh("echo nonsense > /data/boot/state; sync"); restart(vm); check(bool(re.search(OLD, vm.sh("uname -r")[1])), "a damaged state file is passed over")
-        c, o = vm.sh("kernel rollback"); check(c == 0, "rollback")
+        c, o = vm.sh("kernel rollback"); check(c != 0 and "only one" in o, "with nothing installed, going back says so")
         vm.poweroff(); check(vm.p.returncode == 0, "power off")
     finally:
         vm.p.kill()
@@ -442,6 +445,7 @@ def scenario(f):
     return run, None
 
 
-together(*map(scenario, (kernel_updates,) if "kernel" in sys.argv[2:] else (fresh, session, sharing, upgrade)))
+SCENARIOS = {"fresh": fresh, "session": session, "sharing": sharing, "upgrade": upgrade, "kernel": kernel_updates}
+together(*(scenario(SCENARIOS[n]) for n in sys.argv[2:] or ("fresh", "session", "sharing", "upgrade")))
 print("pictures in", OUT)
 sys.exit(failed)

@@ -1,8 +1,9 @@
 //! Drives the desktop without a screen; set SHOTS=dir to keep pictures of it.
-mod common;
-use common::*;
 use desktop::{app::*, wm::*};
 use std::time::{Duration, Instant};
+
+mod common;
+use common::*;
 
 #[test]
 fn a_session() {
@@ -88,6 +89,77 @@ fn a_session() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
+/// Cut and paste with the right button and with Ctrl, and the calculator's amounts in rupiah.
+#[test]
+fn files_move_and_rupiah() {
+    let dir = std::env::temp_dir().join(format!("azzros-move-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    std::fs::create_dir_all(dir.join("b")).unwrap();
+    std::fs::write(dir.join("a/x.txt"), "hi").unwrap();
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    let ctrl = |d: &mut Desktop, c| { d.set_mods(Mods { ctrl: true, ..Default::default() }); d.key(Key::Char(c)); d.set_mods(Mods::default()) };
+    // Windows look at their folder once a second, so wait for that too.
+    let done = |d: &mut Desktop, p: &std::path::Path| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !p.exists() && Instant::now() < end { settle(d) }
+        assert!(p.exists(), "{p:?}");
+        std::thread::sleep(Duration::from_millis(1100));
+        settle(d);
+    };
+
+    d.open(AppKind::Files, Some(dir.join("a")));
+    settle(&mut d);
+    let (x, y) = d.front_origin().unwrap();
+    // The first file: right of the side bar, below the title and the tool bar.
+    d.pointer(x + 168 + 60, y + 38 + 44 + 40);
+    d.button(true, true);
+    d.button(false, true);
+    settle(&mut d);
+    shot(&d.frame, "files-context");
+    assert_damage_is_complete(&mut d, "context menu");
+    // Open, New Folder, Rename, a line, Cut.
+    click(&mut d, x + 168 + 60 + 40, y + 38 + 44 + 40 + 6 + 3 * 25 + 11 + 12);
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "context menu closed");
+    d.open(AppKind::Files, Some(dir.join("b")));
+    ctrl(&mut d, 'v');
+    done(&mut d, &dir.join("b/x.txt"));
+    assert!(!dir.join("a/x.txt").exists(), "it was moved");
+    settle(&mut d);
+    d.key(Key::Char('x'));
+    ctrl(&mut d, 'c');
+    ctrl(&mut d, 'v');
+    done(&mut d, &dir.join("b/x 2.txt"));
+    assert!(dir.join("b/x.txt").exists(), "it was copied");
+
+    // In the corner there is no room to the right of the pointer, nor below it.
+    cmd(&mut d, Key::Char('q'));
+    d.open(AppKind::Files, Some(dir.join("b")));
+    let (x, y) = d.front_origin().unwrap();
+    click(&mut d, x + 60, y + 19);
+    d.pointer(1270, 700);
+    d.button(true, true);
+    d.button(false, true);
+    settle(&mut d);
+    shot(&d.frame, "files-context-corner");
+    assert_damage_is_complete(&mut d, "context menu in the corner");
+    d.key(Key::Esc);
+
+    d.open(AppKind::Calc, None);
+    keys(&mut d, "1.500.000*2");
+    settle(&mut d);
+    shot(&d.frame, "calc-typing");
+    d.key(Key::Enter);
+    settle(&mut d);
+    shot(&d.frame, "calc-rupiah");
+    let (x, y) = d.front_origin().unwrap();
+    click(&mut d, x + 30, y + 38 + 22);
+    settle(&mut d);
+    shot(&d.frame, "calc-plain");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn screen_changes_size() {
     let mut d = Desktop::new(1280, 800, Settings::default());
@@ -126,7 +198,7 @@ fn screen_changes_size() {
 /// Every program in every language; in a debug build this also fails if a button is too small for its text.
 #[test]
 fn all_languages() {
-    std::env::set_var("AMR_KERNEL", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/kernel.sh"));
+    std::env::set_var("AMR_UPDATE", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/update.sh"));
     // Theme, language and fonts belong to a thread, so the languages can take their turns at the same time.
     std::thread::scope(|t| for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() { t.spawn(move || {
         let mut d = Desktop::new(1280, 800, Settings { lang: i, ..Default::default() });
@@ -145,9 +217,9 @@ fn all_languages() {
         click(&mut d, x + 60, y + 38 + 24 + 5 * 34);
         std::thread::sleep(Duration::from_millis(900));
         settle(&mut d);
-        click(&mut d, x + 250, y + 38 + 316); // check
-        for _ in 0..3 { settle(&mut d) }
-        shot(&d.frame, &format!("lang-{code}-kernel"));
+        click(&mut d, x + 250, y + 38 + 368); // check
+        for _ in 0..4 { settle(&mut d) }
+        shot(&d.frame, &format!("lang-{code}-updates"));
         click(&mut d, 80, 10);
         settle(&mut d);
         d.key(Key::Esc);

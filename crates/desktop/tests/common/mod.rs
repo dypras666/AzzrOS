@@ -1,10 +1,12 @@
-//! What the tests need to use the desktop like a person would.
+//! Driving the desktop without a screen; set SHOTS=dir to keep pictures of it.
+#![allow(dead_code)]
 use desktop::{app::*, gfx::Canvas, wm::*};
 use std::time::{Duration, Instant};
 
+/// Let 400 ms pass, and on a slow machine as much more as the animations need to finish.
 pub fn settle(d: &mut Desktop) {
-    let end = Instant::now() + Duration::from_millis(400);
-    while Instant::now() < end {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(400) || (d.busy() && start.elapsed() < Duration::from_secs(10)) {
         for (id, _) in d.fds() { d.readable(id) }
         d.tick();
         d.render();

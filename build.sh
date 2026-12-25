@@ -10,9 +10,6 @@ for t in aarch64-unknown-linux-musl aarch64-unknown-uefi; do
 done
 PATH="$(dirname "$(rustup which cargo --toolchain stable)"):$PATH"
 export PATH CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-# The TLS library has some C in it. It needs no libc, and clang only looks for one when it knows about musl.
-export CC_aarch64_unknown_linux_musl="${CC_aarch64_unknown_linux_musl:-clang}" CFLAGS_aarch64_unknown_linux_musl="${CFLAGS_aarch64_unknown_linux_musl:--U__musl__}"
-if [ "$(uname -s)" = Darwin ]; then export AR_aarch64_unknown_linux_musl="${AR_aarch64_unknown_linux_musl:-$PWD/tools/ar.sh}"; fi
 
 if [ "$profile" = kernel ]; then
   # The same signature check as on the running system.
@@ -41,7 +38,9 @@ a=$!
 (cd crates/loader && CARGO_TARGET_DIR=../../target/loader cargo build --release --target aarch64-unknown-uefi) &
 b=$!
 wait $a; wait $b
+# Where updates come from and the key they are signed with, once ./release.sh init has made them.
+updates=(); if [ -f update/source ]; then updates=(--update-source update/source --update-key update/key.asc); fi
 # The image tool runs here, so it needs none of the size options (and stripping can fail on macOS).
-CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_LTO=off cargo run -q --release -p mkimage --target-dir target/tools -- --kernel "$kdir" --profile "$profile" ${2:+--cmdline "$2"} \
+CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_LTO=off cargo run -q --release -p mkimage --target-dir target/tools -- --kernel "$kdir" --profile "$profile" ${2:+--cmdline "$2"} ${updates[@]+"${updates[@]}"} \
   --amros target/cross/aarch64-unknown-linux-musl/release/amros --loader target/loader/aarch64-unknown-uefi/release/loader.efi \
   --out "build/amrbianos-$profile.img"

@@ -293,6 +293,8 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
         Power::Logout => std::process::exit(0),
         p => if let Err(e) = Command::new(if p == Power::Off { "/bin/poweroff" } else { "/bin/reboot" }).spawn() { eprintln!("desktop: {e}") },
     });
+    // Only root may take the note away, so before anybody logs in.
+    d.news = crate::apps::update::news();
     d.start(sys);
     eprintln!("desktop: {}x{} ready", screen.w, screen.h);
 

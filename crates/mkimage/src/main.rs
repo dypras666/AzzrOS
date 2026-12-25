@@ -15,7 +15,10 @@ fn read_tree(root: &Path) -> Res<(PathBuf, Tree)> {
     Ok((root, tree))
 }
 
-fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64, profile: &str, release: &str) -> Res<Vec<u8>> {
+/// Where updates of the system come from, and the public key they are signed with.
+struct Updates { source: String, key: String }
+
+fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64, profile: &str, release: &str, updates: Option<&Updates>) -> Res<Vec<u8>> {
     let mut c = Cpio::new(now as u32);
     for d in ["bin", "dev", "etc", "home", "data", "lib", "lib/modules", "proc", "root", "run", "sys", "tmp"] { c.add(d, 0o40755, (0, 0), b"") }
     // Without a console node the kernel gives PID 1 no way to report anything.
@@ -29,6 +32,10 @@ fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64
     // A kernel update picks its drivers by the same rules as this image.
     c.add("etc/kernel-release", 0o100644, (0, 0), release.as_bytes());
     c.add("etc/profile", 0o100644, (0, 0), profile.as_bytes());
+    if let Some(u) = updates {
+        c.add("etc/update-source", 0o100644, (0, 0), u.source.trim().as_bytes());
+        c.add("etc/update-key", 0o100644, (0, 0), u.key.as_bytes());
+    }
     t.pack(mods, &mut c, |p| fs::read(root.join(p)).map_err(|e| format!("{p}: {e}")))?;
     Ok(c.finish())
 }
@@ -85,12 +92,13 @@ fn main() -> Res<()> {
     let vmlinuz = fs::read_dir(kdir.join("boot"))?.flatten().map(|e| e.path()).find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("vmlinuz-"))).ok_or("no vmlinuz in the kernel package")?;
     let kernel = fs::read(vmlinuz)?;
     let (amros, loader) = (fs::read(need("--amros")?)?, fs::read(need("--loader")?)?);
-    let cpio = initrd(&root, &tree, &mods, &amros, now, if board { "sbc" } else { "vm" }, &root.file_name().unwrap_or_default().to_string_lossy())?;
+    let updates = match (get("--update-source"), get("--update-key")) { (Some(s), Some(k)) => Some(Updates { source: fs::read_to_string(s)?, key: fs::read_to_string(k)? }), (None, None) => None, _ => return Err("--update-source and --update-key belong together".into()) };
+    let cpio = initrd(&root, &tree, &mods, &amros, now, if board { "sbc" } else { "vm" }, &root.file_name().unwrap_or_default().to_string_lossy(), updates.as_ref())?;
     let (k, i) = std::thread::scope(|s| { let k = s.spawn(|| squeeze(&kernel).map_err(|e| e.to_string())); let i = squeeze(&cpio); (k.join(), i) });
     let mut packed = (kernel.len() as u64).to_le_bytes().to_vec();
     packed.extend(k.map_err(|_| "compression failed")??);
     let ird = i?;
-    let esp = boot_volume(&[("EFI/BOOT/BOOTAA64.EFI", &loader), ("amr/kernel.zst", &packed), ("amr/initrd.zst", &ird), ("amr/cmdline.txt", cmdline.as_bytes())])?;
+    let esp = boot_volume(&[("EFI/BOOT/BOOTAA64.EFI", &loader), ("amr/kernel.zst", &packed), ("amr/initrd.zst", &ird), ("amr/cmdline.txt", cmdline.as_bytes()), ("amr/build.txt", now.to_string().as_bytes())])?;
 
     // Boards keep their boot firmware in the first 16 MB, so partitions start after it there.
     let first = if board { 32768 } else { 2048u64 };

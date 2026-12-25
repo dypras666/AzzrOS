@@ -277,13 +277,14 @@ impl Canvas {
             let mut f = f.borrow_mut();
             let base = y + f.ascent(font, size);
             let mut pen = x as f32;
-            let mut prev = None;
+            let (mut prev, mut letter) = (None, 0.0);
             for ch in s.chars() {
                 pen += f.kern(font, size, prev, ch);
                 prev = Some(ch);
                 let g = f.glyph(font, size, ch);
-                let (gx, gy) = (pen.round() as i32 + g.x, base + g.y);
+                let (gx, gy) = ((pen + sign_shift(ch, letter, size)).round() as i32 + g.x, base + g.y);
                 pen += g.adv;
+                if g.adv > 0.0 { letter = g.adv }
                 let v = rect(gx, gy, g.w, g.h).intersect(&clip);
                 if v.is_empty() { continue }
                 for yy in v.y..v.bottom() {
@@ -368,9 +369,27 @@ fn corner_cov(r: Rect, rad: i32, x: i32, y: i32) -> u32 {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Face { Ui = 0, Bold = 1, Mono = 2 }
 
+/// The Lampung script is not in Unicode yet; the Azzura Lampung font has it on these private code points.
+fn is_lampung(ch: char) -> bool { matches!(ch, '\u{ef80}'..='\u{efa4}') }
+/// Its letters are lower than Latin ones, so they are drawn this much larger.
+const LAMPUNG_SCALE: f32 = 1.25;
+
+/// How far to move a Lampung sign so that it sits on the letter before it, which is `adv` wide.
+/// The font draws signs 0.33 em left of the pen. A vowel goes left of the middle and a final
+/// consonant right of it, so that both fit; signs below the letter go in the middle.
+fn sign_shift(ch: char, adv: f32, size: f32) -> f32 {
+    let side = match ch {
+        '\u{ef94}' | '\u{ef96}' | '\u{ef98}' => -0.125,
+        '\u{ef9b}'..='\u{ef9d}' => 0.125,
+        '\u{ef95}' | '\u{ef97}' | '\u{ef9a}' => 0.0,
+        _ => return 0.0,
+    };
+    (0.33 + side) * size * LAMPUNG_SCALE - adv / 2.0
+}
+
 struct Glyph { x: i32, y: i32, w: i32, h: i32, adv: f32, cov: Vec<u8> }
 
-struct Fonts { faces: [fontdue::Font; 3], cache: HashMap<(Face, u32, char), Glyph> }
+struct Fonts { faces: [fontdue::Font; 4], cache: HashMap<(Face, u32, char), Glyph> }
 
 thread_local!(static FONTS: RefCell<Fonts> = RefCell::new(Fonts::load()));
 
@@ -379,12 +398,13 @@ impl Fonts {
         let f = |b: &[u8]| fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).expect("built-in font");
         Fonts {
             faces: [f(include_bytes!("../../../assets/Inter-Regular.ttf")), f(include_bytes!("../../../assets/Inter-SemiBold.ttf")),
-                    f(include_bytes!("../../../assets/JetBrainsMono-Regular.ttf"))],
+                    f(include_bytes!("../../../assets/JetBrainsMono-Regular.ttf")), f(include_bytes!("../../../assets/AzzuraLampung-Regular.ttf"))],
             cache: HashMap::new(),
         }
     }
     fn ascent(&self, f: Face, s: f32) -> i32 { self.faces[f as usize].horizontal_line_metrics(s).map_or(s, |m| m.ascent).round() as i32 }
     fn kern(&self, f: Face, s: f32, prev: Option<char>, ch: char) -> f32 {
+        if is_lampung(ch) { return 0.0 }
         prev.and_then(|p| self.faces[f as usize].horizontal_kern(p, ch, s)).unwrap_or(0.0)
     }
     fn glyph(&mut self, f: Face, s: f32, ch: char) -> &Glyph {
@@ -392,7 +412,7 @@ impl Fonts {
         if self.cache.len() > 4096 { self.cache.clear() }
         let faces = &self.faces;
         self.cache.entry((f, s.to_bits(), ch)).or_insert_with(|| {
-            let (m, cov) = faces[f as usize].rasterize(ch, s);
+            let (m, cov) = if is_lampung(ch) { faces[3].rasterize(ch, s * LAMPUNG_SCALE) } else { faces[f as usize].rasterize(ch, s) };
             Glyph { x: m.xmin, y: -m.ymin - m.height as i32, w: m.width as i32, h: m.height as i32, adv: m.advance_width, cov }
         })
     }
@@ -411,4 +431,25 @@ pub fn char_advance(font: Face, size: f32) -> f32 { FONTS.with(|f| f.borrow_mut(
 
 pub fn line_height(font: Face, size: f32) -> i32 {
     FONTS.with(|f| f.borrow().faces[font as usize].horizontal_line_metrics(size).map_or(size * 1.2, |m| m.ascent - m.descent).round() as i32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lampung_signs_sit_on_their_letter() {
+        FONTS.with(|f| {
+            let mut f = f.borrow_mut();
+            for ch in '\u{ef80}'..='\u{efa4}' { assert_ne!(f.faces[3].lookup_glyph_index(ch), 0, "the font lacks {ch:?}") }
+            let size = 40.0;
+            for letter in '\u{ef80}'..='\u{ef93}' {
+                let adv = f.glyph(Face::Ui, size, letter).adv;
+                let mut middle = |ch| { let g = f.glyph(Face::Ui, size, ch); assert_eq!(g.adv, 0.0); adv + sign_shift(ch, adv, size) + g.x as f32 + g.w as f32 / 2.0 };
+                let (vowel, below, last) = (middle('\u{ef94}'), middle('\u{ef95}'), middle('\u{ef9c}'));
+                assert!(0.0 < vowel && vowel < below && below < last && last < adv, "{letter:?}: {vowel} {below} {last} of {adv}");
+                assert!((below - adv / 2.0).abs() < 1.5, "{letter:?}: {below} of {adv}");
+            }
+        })
+    }
 }
