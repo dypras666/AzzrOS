@@ -1,0 +1,4 @@
+release=6.18.70-current-arm64
+package=26.11.10
+path=pool/main/l/linux-6.18.70/linux-image-current-arm64_26.11.10_arm64__6.18.70-Sfaea-D5c86-P8b6e-Cac53-Hf411-HKff8b-Vc222-B4b46-CVEa1da-R448a.deb
+sha256=4181173f70f8602cf2f735446786dd981da0e0bd7093061ac097054a6b921f94

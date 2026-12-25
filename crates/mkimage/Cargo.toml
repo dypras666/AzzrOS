@@ -6,4 +6,5 @@ edition = "2021"
 [dependencies]
 fatfs = { version = "0.3", default-features = false, features = ["std", "alloc"] }
 gptlite = { path = "../gptlite" }
+kpkg = { path = "../kpkg" }
 zstd = "0.13"

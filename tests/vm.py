@@ -2,7 +2,8 @@
 """Boot build/amrbianos-test.img in QEMU and use it: serial shell, mouse, keyboard, disk, network.
 That image is the normal one plus a serial console:
   ./build.sh vm "loglevel=4 console=tty0 console=ttyAMA0 panic=10" && mv build/amrbianos-vm.img build/amrbianos-test.img
-Pictures go to the directory given as the first argument."""
+Pictures go to the directory given as the first argument. With "kernel" as the second argument it tests
+kernel updates instead, which downloads about 90 MB."""
 import json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -139,11 +140,52 @@ def check(ok, what, detail=""):
         failed = True
 
 
+def kernel_updates():
+    global vm
+    new = r"7\.\d+\.\d+-edge-arm64"
+    up = lambda at: (vm.wait(r"init: ready", 40, at), vm.wait(r"\$\x1b\[0m ", 20, at + vm.log[at:].index("init: ready")))
+    def restart():
+        at = len(vm.log); vm.ser.sendall(b"reboot\r"); up(at)
+        return at
+    def power_cut():
+        global vm
+        vm.p.kill(); vm.p.wait(); vm = VM()
+    vm = VM(); up(0)
+    old = vm.sh("uname -r")[1].strip().split("\n")[-1]
+    vm.wait(r"net: \w+ has 10\.0\.2\.15")
+    c, o = vm.sh("kernel check edge", 60); check(c == 0 and "available: 7." in o, "a newer kernel is found", o.strip().split("\n")[-1])
+    t = time.time(); c, o = vm.sh("kernel update edge", 300); check(c == 0 and "is installed" in o, "it installs", f"{time.time() - t:.0f}s")
+    check("after restart: 7." in vm.sh("kernel")[1], "it waits for a restart")
+    vm.sh("cp /data/boot/state /data/boot/fresh; echo simpan > /home/tetap.txt")
+    at = restart(); got = vm.sh("uname -r")[1]
+    check(bool(re.search(new, got)), "the new kernel runs", got.strip().split("\n")[-1])
+    vm.wait(r"desktop: 1280x800 ready", 20, at); vm.wait(r"net: \w+ has 10\.0\.2\.15", 20, at)
+    check("simpan" in vm.sh("cat /home/tetap.txt")[1], "screen, network and files work with it")
+    check(not re.search(r"\nmodule \w+: ", vm.log[at:]) and "virtio_gpu" in vm.sh("lsmod")[1] and vm.sh("dmesg | grep disagrees")[0] == 1, "its own drivers are loaded")
+    vm.shot("kernel-new")
+    vm.wait(r"the new kernel works", 30, at); check(vm.sh("head -c 4 /data/boot/state")[1].startswith("good") or "good" in vm.sh("cat /data/boot/state")[1], "it is confirmed after a while")
+    restart(); check(bool(re.search(new, vm.sh("uname -r")[1])), "it is used again at the next start")
+    # A new kernel that never gets as far as a working desktop: cut the power before it is confirmed.
+    vm.sh("cp /data/boot/fresh /data/boot/state; sync"); at = len(vm.log); vm.ser.sendall(b"reboot\r"); vm.wait(r"init: ready", 40, at)
+    power_cut(); up(0); got = vm.sh("uname -r")[1]
+    check(old in got, "a kernel that failed is replaced by the built-in one", old); check("failed to start" in vm.sh("kernel")[1], "and reported")
+    restart(); check(old in vm.sh("uname -r")[1], "and not tried again")
+    # Damage on the disk must not stop the computer from starting either.
+    vm.sh("cp /data/boot/fresh /data/boot/state; echo x >> /data/boot/drivers-7*; echo x > /data/boot/kernel-7*; sync")
+    restart(); check(old in vm.sh("uname -r")[1], "a damaged kernel file is passed over")
+    vm.sh("echo nonsense > /data/boot/state; sync"); restart(); check(old in vm.sh("uname -r")[1], "a damaged state file is passed over")
+    c, o = vm.sh("kernel rollback"); check(c == 0, "rollback")
+    vm.sh("poweroff"); vm.off(); check(vm.p.returncode == 0, "power off")
+
+
 failed = False
 vm = None
 try:
     shutil.copy(f"{ROOT}/build/amrbianos-test.img", DISK)
     os.truncate(DISK, 1 << 30)
+    if "kernel" in sys.argv[2:]:
+        kernel_updates()
+        sys.exit(failed)
     vm = VM()
     vm.wait(r"desktop: 1280x800 ready")
     print(f"      desktop ready {time.time() - vm.t0:.1f}s after power-on (firmware included)")
@@ -167,6 +209,10 @@ try:
     c, o = vm.sh("ls /home/Dokumen"); check("dari-terminal.txt" in o, "keyboard reaches the terminal")
     vm.click(*dock(4)); time.sleep(2.5); vm.move(640, 300); vm.shot("vm-3-monitor")
     vm.click(*dock(5)); time.sleep(0.8); vm.shot("vm-4-settings")
+    # The settings window is at 354,156 here. Kernel page: look for a newer one. Language page: English.
+    vm.click(414, 388); time.sleep(1.5); vm.click(634, 511); time.sleep(8); vm.shot("vm-4-kernel")
+    vm.click(414, 354); time.sleep(0.5); vm.click(852, 286); time.sleep(1); vm.shot("vm-4-language")
+    check("language=en" in vm.sh("cat /home/.config/desktop.conf")[1], "language is changed and kept")
     vm.key("meta_l", "spc"); time.sleep(0.4); vm.type("dari"); vm.shot("vm-5-launcher"); vm.key("esc")
     # The window changes size while programs are open. Sizes too fine to read are halved.
     for (w, h), (gw, gh) in (((1728, 1080), (1728, 1080)), ((2944, 1912), (1472, 956)), ((W, H), (W, H))):

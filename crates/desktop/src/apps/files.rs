@@ -59,7 +59,7 @@ impl Files {
                 let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
                 Some(Entry { name, dir: m.is_dir(), size: m.len(), mtime })
             }).collect(),
-            Err(e) => { self.error = Some(format!("Folder tidak bisa dibuka: {e}")); vec![] }
+            Err(e) => { self.error = Some(trf("Folder tidak bisa dibuka: {}", e)); vec![] }
         };
         self.list.sort_by_key(|e| (!e.dir, e.name.to_lowercase()));
         self.sel = keep.and_then(|k| self.list.iter().position(|e| e.name == k));
@@ -95,25 +95,25 @@ impl Files {
         let p = self.dir.join(&e.name);
         if e.dir { self.go(p, true) } else { cx.actions.push(Action::Open(AppKind::Editor, Some(p))) }
     }
-    fn result(&mut self, r: io::Result<()>, what: &str, cx: &mut Cx) { if let Err(e) = r { cx.toast(format!("{what} gagal: {e}")) } self.reload() }
+    fn result(&mut self, r: io::Result<()>, what: &'static str, cx: &mut Cx) { if let Err(e) = r { cx.toast(trf(what, e)) } self.reload() }
     fn answer(&mut self, cx: &mut Cx) {
         let valid = |s: &str| !s.trim().is_empty() && !s.contains('/') && s != "." && s != "..";
         match self.ask.take() {
             Some(Ask::Rename { from, text }) if text != from => {
                 let to = self.dir.join(&text);
                 // rename() would silently replace an existing file.
-                if !valid(&text) { cx.toast("Nama tidak valid.") }
-                else if to.symlink_metadata().is_ok() && text.to_lowercase() != from.to_lowercase() { cx.toast("Nama itu sudah dipakai.") }
-                else { let r = fs::rename(self.dir.join(from), to); self.result(r, "Ganti nama", cx) }
+                if !valid(&text) { cx.toast(tr("Nama tidak valid.")) }
+                else if to.symlink_metadata().is_ok() && text.to_lowercase() != from.to_lowercase() { cx.toast(tr("Nama itu sudah dipakai.")) }
+                else { let r = fs::rename(self.dir.join(from), to); self.result(r, "Ganti nama gagal: {}", cx) }
             }
-            Some(Ask::NewFolder(t)) => if valid(&t) { let r = fs::create_dir(self.dir.join(t)); self.result(r, "Buat folder", cx) } else { cx.toast("Nama tidak valid.") },
+            Some(Ask::NewFolder(t)) => if valid(&t) { let r = fs::create_dir(self.dir.join(t)); self.result(r, "Buat folder gagal: {}", cx) } else { cx.toast(tr("Nama tidak valid.")) },
             Some(Ask::EmptyTrash) => {
                 let mut r = Ok(());
                 for e in fs::read_dir(trash()).into_iter().flatten().flatten() {
                     let one = if e.file_type().is_ok_and(|t| t.is_dir()) { fs::remove_dir_all(e.path()) } else { fs::remove_file(e.path()) };
                     if one.is_err() { r = one }
                 }
-                self.result(r, "Kosongkan tong sampah", cx)
+                self.result(r, "Kosongkan tong sampah gagal: {}", cx)
             }
             _ => {}
         }
@@ -124,37 +124,37 @@ impl Files {
 
 impl App for Files {
     fn title(&self) -> String {
-        self.places.iter().find(|p| p.1 == self.dir).map(|p| p.0.to_string()).unwrap_or_else(|| self.dir.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned()))
+        self.places.iter().find(|p| p.1 == self.dir).map(|p| tr(p.0).to_string()).unwrap_or_else(|| self.dir.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned()))
     }
     fn menus(&self) -> Vec<Menu> {
-        vec![("Ubah", vec![item("Buka", Some('o'), 1), item("Folder Baru", Some('d'), 2), item("Ganti Nama", Some('r'), 3), separator(), item("Salin", Some('c'), 4), item("Tempel", Some('v'), 5),
-                           separator(), item("Pindahkan ke Tong Sampah", None, 6), item("Kosongkan Tong Sampah…", None, 7)]),
-             ("Lihat", vec![item("Ikon", Some('1'), 8), item("Daftar", Some('2'), 9), separator(), item("Berkas Tersembunyi", Some('h'), 10)])]
+        vec![(tr("Ubah"), vec![item(tr("Buka"), Some('o'), 1), item(tr("Folder Baru"), Some('d'), 2), item(tr("Ganti Nama"), Some('r'), 3), separator(), item(tr("Salin"), Some('c'), 4), item(tr("Tempel"), Some('v'), 5),
+                           separator(), item(tr("Pindahkan ke Tong Sampah"), None, 6), item(tr("Kosongkan Tong Sampah…"), None, 7)]),
+             (tr("Lihat"), vec![item(tr("Ikon"), Some('1'), 8), item(tr("Daftar"), Some('2'), 9), separator(), item(tr("Berkas Tersembunyi"), Some('h'), 10)])]
     }
     fn command(&mut self, cmd: u32, cx: &mut Cx) -> bool {
         match (cmd, self.selected()) {
             (1, Some(_)) => self.activate(cx),
-            (2, _) => self.ask = Some(Ask::NewFolder("Folder Baru".into())),
+            (2, _) => self.ask = Some(Ask::NewFolder(tr("Folder Baru").into())),
             (3, Some(_)) => if let Some(e) = self.sel.and_then(|i| self.list.get(i)) { self.ask = Some(Ask::Rename { from: e.name.clone(), text: e.name.clone() }) },
-            (4, Some(p)) => { cx.toast(format!("{} disalin", p.file_name().unwrap_or_default().to_string_lossy())); COPIED.set(Some(p)) }
+            (4, Some(p)) => { cx.toast(trf("{} disalin", p.file_name().unwrap_or_default().to_string_lossy())); COPIED.set(Some(p)) }
             (5, _) => match COPIED.with_borrow(|c| c.clone()) {
-                Some(_) if self.job.is_some() => cx.toast("Penyalinan lain masih berjalan."),
+                Some(_) if self.job.is_some() => cx.toast(tr("Penyalinan lain masih berjalan.")),
                 Some(from) => {
                     let to = free_name(&self.dir, &from.file_name().unwrap_or_default().to_string_lossy());
                     self.job = Some(std::thread::spawn(move || copy_tree(&from, &to)));
                 }
-                None => cx.toast("Belum ada berkas yang disalin."),
+                None => cx.toast(tr("Belum ada berkas yang disalin.")),
             },
             (6, Some(p)) => {
-                if self.dir.starts_with(trash()) { cx.toast("Sudah berada di tong sampah."); return true }
+                if self.dir.starts_with(trash()) { cx.toast(tr("Sudah berada di tong sampah.")); return true }
                 let r = fs::create_dir_all(trash()).and_then(|_| fs::rename(&p, free_name(&trash(), &p.file_name().unwrap_or_default().to_string_lossy())));
                 self.sel = None;
-                self.result(r, "Hapus", cx);
+                self.result(r, "Hapus gagal: {}", cx);
             }
             (7, _) => { let t = trash(); self.go(t, true); self.ask = Some(Ask::EmptyTrash) }
             (8 | 9, _) => { self.grid = cmd == 8; self.clamp() }
             (10, _) => { self.hidden = !self.hidden; self.reload() }
-            _ => cx.toast("Pilih berkas dulu."),
+            _ => cx.toast(tr("Pilih berkas dulu.")),
         }
         true
     }
@@ -167,7 +167,7 @@ impl App for Files {
             let on = *p == self.dir;
             if on { c.rrect(r, 7, t.accent) }
             icons::folder(c, r.x + 10, r.y + 6, 16);
-            c.text_in(rect(r.x + 36, r.y, r.w - 40, r.h), Face::Ui, 13.0, if on { 0xffffffff } else { t.text }, n);
+            c.text_in(rect(r.x + 36, r.y, r.w - 40, r.h), Face::Ui, 13.0, if on { 0xffffffff } else { t.text }, tr(n));
         }
         // Toolbar: back, up, path
         for (i, on) in [!self.back.is_empty(), self.dir.parent().is_some()].into_iter().enumerate() {
@@ -180,7 +180,7 @@ impl App for Files {
         let old = c.push_clip(rect(SIDE + 1, TOP, c.w - SIDE - 1, c.h - TOP));
         if !self.grid && !self.list.is_empty() {
             let y = TOP + 8 - self.scroll;
-            for (x, n) in [(SIDE + 46, "Nama"), (c.w - 250, "Ukuran"), (c.w - 150, "Diubah")] { c.text(x, y, Face::Bold, 12.0, t.dim, n); }
+            for (x, n) in [(SIDE + 46, tr("Nama")), (c.w - 250, tr("Ukuran")), (c.w - 150, tr("Diubah"))] { c.text(x, y, Face::Bold, 12.0, t.dim, n); }
         }
         for (i, e) in self.list.iter().enumerate() {
             let r = self.cell(i);
@@ -200,13 +200,13 @@ impl App for Files {
                 let (fg, dim) = if on { (0xffffffff, 0xd0ffffff) } else { (t.text, t.dim) };
                 if e.dir { icons::folder(c, r.x + 12, r.y + 5, 17) } else { icons::file(c, r.x + 12, r.y + 5, 17) }
                 c.text_in(rect(r.x + 38, r.y, c.w - 250 - r.x - 48, ROW), Face::Ui, 13.0, fg, &e.name);
-                c.text_in(rect(c.w - 250, r.y, 90, ROW), Face::Ui, 13.0, dim, &if e.dir { "Folder".into() } else { human(e.size) });
+                c.text_in(rect(c.w - 250, r.y, 90, ROW), Face::Ui, 13.0, dim, &if e.dir { tr("Folder").into() } else { human(e.size) });
                 let (y, m, d, h, mi, _) = civil(e.mtime);
-                c.text_in(rect(c.w - 150, r.y, 136, ROW), Face::Ui, 13.0, dim, &format!("{d:02}/{m:02}/{y} {h:02}.{mi:02}"));
+                c.text_in(rect(c.w - 150, r.y, 136, ROW), Face::Ui, 13.0, dim, &format!("{d:02}/{m:02}/{y} {}", crate::lang::time(h, mi)));
             }
         }
         if let Some(e) = &self.error { c.text_center(rect(SIDE, TOP, c.w - SIDE, c.h - TOP), Face::Ui, 14.0, t.dim, e) }
-        else if self.list.is_empty() { c.text_center(rect(SIDE, TOP, c.w - SIDE, c.h - TOP), Face::Ui, 14.0, t.dim, "Folder ini kosong") }
+        else if self.list.is_empty() { c.text_center(rect(SIDE, TOP, c.w - SIDE, c.h - TOP), Face::Ui, 14.0, t.dim, tr("Folder ini kosong")) }
         c.set_clip(old);
         if let Some(a) = &self.ask {
             let b = self.bar();
@@ -214,12 +214,13 @@ impl App for Files {
             c.fill(rect(b.x, b.y, b.w, 1), t.line);
             let (no, yes) = self.bar_buttons();
             let (label, text, ok) = match a {
-                Ask::Rename { text, .. } => ("Nama baru", Some(text), "Ganti"), Ask::NewFolder(t) => ("Nama folder", Some(t), "Buat"),
-                Ask::EmptyTrash => ("Hapus permanen semua isi tong sampah?", None, "Hapus"),
+                Ask::Rename { text, .. } => (tr("Nama baru"), Some(text), tr("Ganti")), Ask::NewFolder(t) => (tr("Nama folder"), Some(t), tr("Buat")),
+                Ask::EmptyTrash => (tr("Hapus permanen semua isi tong sampah?"), None, tr("Hapus")),
             };
             c.text_in(rect(b.x + 14, b.y, no.x - b.x - 20, b.h), Face::Ui, 13.0, t.text, label);
             if let Some(s) = text {
-                let f = rect(b.x + 100, b.y + 10, no.x - b.x - 114, 30);
+                let x = b.x + 26 + text_width(Face::Ui, 13.0, label);
+                let f = rect(x, b.y + 10, no.x - x - 14, 30);
                 c.rrect(f, 6, t.field);
                 c.rrect_outline(f, 6, 2.0, t.accent);
                 let old = c.push_clip(f.inset(4));
@@ -227,7 +228,7 @@ impl App for Files {
                 c.fill(rect(f.x + 10 + w, f.y + 7, 1, 16), t.accent);
                 c.set_clip(old);
             }
-            button(c, no, "Batal", false);
+            button(c, no, tr("Batal"), false);
             button(c, yes, ok, true);
         }
     }
@@ -287,7 +288,7 @@ impl App for Files {
         if self.job.as_ref().is_some_and(|j| j.is_finished()) {
             let r = self.job.take().unwrap().join();
             self.reload();
-            if let Ok(Err(e)) = r { self.error = Some(format!("Penyalinan gagal: {e}")) }
+            if let Ok(Err(e)) = r { self.error = Some(trf("Penyalinan gagal: {}", e)) }
             return true;
         }
         let now = fs::metadata(&self.dir).and_then(|m| m.modified()).ok();

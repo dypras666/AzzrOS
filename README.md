@@ -1,61 +1,86 @@
 # amrbianos
 
-Sistem operasi desktop kecil untuk ARM64. Kernelnya kernel Armbian yang sudah jadi; semua yang lain ditulis ulang dalam Rust.
+A small desktop operating system for ARM64 computers. The kernel is Armbian's; everything above it is written in Rust.
 
-| Bagian | Isi | Sumber |
+| Part | What it is | Where |
 |---|---|---|
-| Bootloader | Program UEFI yang membuka kernel zstd | `crates/loader` |
-| Kernel | Linux 6.18.70 dari `apt.armbian.com`, tidak diubah (bahasa C) | diunduh `build.sh` |
-| Userland | Satu program statis: init, pemuat driver, DHCP/NTP, shell, 44 perintah | `crates/os` |
-| Desktop | Compositor, dock, menu bar, pencarian, 7 aplikasi. Tanpa X11, Wayland, atau GTK | `crates/desktop` |
-| Pembuat image | GPT, FAT, initrd | `crates/mkimage`, `crates/gptlite` |
+| Boot program | UEFI, unpacks the kernel, falls back if an updated kernel fails | `crates/loader` |
+| System | init, drivers, network, shell and 45 tools in one static program | `crates/os` |
+| Desktop | Compositor, dock, menu bar, search, 7 programs. No X11, Wayland or GTK | `crates/desktop` |
+| Kernel packages | Signature check, unpacking, choice of drivers | `crates/kpkg` |
+| Image builder | GPT, FAT, initrd | `crates/mkimage`, `crates/gptlite` |
 
-`upstream/armbian-build` adalah klon framework build Armbian, hanya untuk rujukan. Build tidak memakainya.
+`upstream/armbian-build` is a clone of Armbian's build framework, for reference only. The build does not use it.
 
-## Menjalankan
+## Running it
 
 ```bash
 ./build.sh vm    # build/amrbianos-vm.img
-./run.sh         # jalankan di QEMU; ./run.sh --reset untuk mulai dari disk kosong
+./run.sh         # start it in QEMU; ./run.sh --reset starts over with an empty disk
 ```
 
-Desktop mengikuti ukuran jendela QEMU, termasuk layar penuh. Setelah `./build.sh vm`, `./run.sh` memperbarui sistem di disk lama tanpa mengubah berkasmu.
+Needs `rustup`, and `qemu` for `run.sh`. After a new `./build.sh vm`, `./run.sh` updates the system on the existing disk and leaves your files alone.
+The desktop takes on the size of the QEMU window, full screen included.
 
-Perlu `rustup`, dan `qemu` untuk `run.sh`.
-
-| Tombol | Fungsi |
+| Keys | Action |
 |---|---|
-| ⌘ Spasi | Cari program dan berkas, atau berhitung |
-| ⌘ Tab | Jendela berikutnya |
-| ⌘ N / W / M / Q | Baru / tutup / minimalkan / keluar |
-| ⌘ C / V / X / Z / S | Salin / tempel / potong / urungkan / simpan |
+| ⌘ Space | Search programs and files, or calculate |
+| ⌘ Tab | Next window |
+| ⌘ N / W / M / Q | New / close / minimise / quit |
+| ⌘ C / V / X / Z / S | Copy / paste / cut / undo / save |
 
-⌘ adalah tombol Super/Windows; Alt juga bisa. Seret jendela ke tepi kiri, kanan, atau atas untuk menempelkannya.
+⌘ is the Super/Windows key; Alt works too. Drag a window to the left, right or top edge to tile it.
 
-## Board ARM
+## Languages
 
-`./build.sh sbc` menambahkan driver Rockchip, Allwinner, dan Amlogic. **Image ini belum pernah dicoba di board sungguhan.**
-Board harus sudah punya firmware dengan dukungan UEFI, misalnya U-Boot di SPI flash. Image tidak berisi U-Boot; 16 MB pertama
-dikosongkan (selain tabel partisi) untuk firmware board yang disimpan di kartu SD.
+Indonesian (the default), English, Malay, Spanish, French and German, under Settings > Language. The command-line tools speak English only.
+Translations live in `crates/desktop/src/lang.rs`. The tests fail when a text is missing, has a letter the fonts lack, or does not fit its button.
+The fonts hold Latin letters only, so Arabic, Chinese and the like would need another font first.
 
-Boot pertama melebarkan partisi data sampai ujung disk lalu memformatnya. Itu hanya terjadi bila partisi `amr-data` masih kosong.
+## Kernel updates
 
-## Batasan
-
-- Program Linux biasa (Firefox, LibreOffice, paket `apt`) tidak bisa dijalankan: tidak ada glibc, X11, Wayland, atau manajer paket.
-- Belum ada Wi-Fi, suara, Bluetooth, akselerasi GPU, dan HTTPS. Jaringan hanya kabel, IPv4.
-- Satu pengguna, root, tanpa kata sandi. Jangan dipakai untuk data penting atau di jaringan yang tidak dipercaya.
-- Papan ketik hanya tata letak US. Shell belum punya `if`, `for`, dan `$(...)`.
-- Berkas disimpan di FAT32: maksimal 4 GB per berkas, tanpa izin berkas.
-
-## Pengujian
+In Settings > Kernel, or in the terminal:
 
 ```bash
-cargo test --release     # SHOTS=dir menyimpan gambar desktop
-python3 tests/vm.py dir  # boot di QEMU; butuh image uji, lihat bagian atas berkasnya
+kernel                  # what is running, built in, or waiting for a restart
+kernel check edge       # look for a newer one; branches: current, edge
+kernel update edge      # download and install; used after a restart
+kernel rollback         # return to the built-in kernel
 ```
 
-## Lisensi
+- Packages come from Armbian over plain HTTP. The index has to be signed with Armbian's key, which is built in, and the package has to match the index.
+- The built-in kernel is never overwritten. Updates go to `/data/boot` on the data partition and take about 40 MB (150 MB while installing).
+- A new kernel is on trial until the desktop (or a serial shell) has been up for 12 seconds. If it does not get there, the next start uses the previous kernel. A kernel that panics restarts by itself after 10 seconds; one that hangs needs the power switched off and on.
+- Only the kernel and its drivers are updated this way, not the desktop or tools.
 
-Kernel berlisensi GPL-2.0; bila membagikan image, sertakan juga sumber kernelnya. Font Inter dan JetBrains Mono berlisensi OFL (`assets/`).
-Ikon, logo, dan latar belakang dibuat untuk proyek ini. Tidak ada aset Apple atau logo Armbian di dalamnya.
+`./build.sh kernel [current|edge]` moves the kernel used for new images, recorded in `kernel.lock`.
+
+## ARM boards
+
+`./build.sh sbc` adds Rockchip, Allwinner and Amlogic drivers. **This image has never been tried on a real board.**
+The board must already have firmware with UEFI support, such as U-Boot in SPI flash. The image contains no U-Boot; its first 16 MB are left
+empty (apart from the partition table) for board firmware kept on the SD card.
+
+The first start stretches the data partition to the end of the disk and formats it. This only happens while the `amr-data` partition is still blank.
+
+## Limits
+
+- Ordinary Linux programs (Firefox, LibreOffice, `apt` packages) do not run: there is no glibc, X11, Wayland or package manager.
+- No Wi-Fi, sound, Bluetooth, GPU acceleration or HTTPS yet. Network is wired, IPv4 only.
+- One user, root, without a password. Do not keep important data on it or use it on a network you do not trust.
+- US keyboard layout only. The shell has no `if`, `for` or `$(...)` yet.
+- Files are kept on FAT32: at most 4 GB each, without permissions.
+
+## Tests
+
+```bash
+cargo test --release            # SHOTS=dir keeps pictures of the desktop
+cargo test -p desktop           # debug build: also checks that button texts fit
+python3 tests/vm.py dir         # boots in QEMU; needs a test image, see the top of the file
+python3 tests/vm.py dir kernel  # kernel update, fallback and rollback; downloads about 90 MB
+```
+
+## Licence
+
+The kernel is GPL-2.0; if you pass an image on, pass on its source too. The Inter and JetBrains Mono fonts are under the OFL (`assets/`).
+Icons, logo and wallpapers were made for this project. It contains no Apple assets and no Armbian logo.

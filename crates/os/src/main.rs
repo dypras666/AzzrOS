@@ -4,8 +4,10 @@
 #[cfg(target_os = "linux")] mod init;
 #[cfg(target_os = "linux")] mod modules;
 #[cfg(target_os = "linux")] mod net;
-mod dhcp;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] mod dhcp;
 mod glob;
+mod http;
+mod kernel;
 mod sh;
 mod tools;
 

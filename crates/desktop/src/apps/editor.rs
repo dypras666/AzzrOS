@@ -22,10 +22,10 @@ impl Editor {
         let text = match &path {
             None => String::new(),
             Some(p) => {
-                let m = std::fs::metadata(p).map_err(|e| format!("Berkas tidak bisa dibuka: {e}"))?;
-                if !m.is_file() && !p.starts_with("/proc") && !p.starts_with("/sys") { return Err("Itu bukan berkas biasa.".into()) }
-                if m.len() > 8 << 20 { return Err("Berkas lebih dari 8 MB, terlalu besar untuk editor ini.".into()) }
-                String::from_utf8(std::fs::read(p).map_err(|e| format!("Berkas tidak bisa dibuka: {e}"))?).map_err(|_| "Ini bukan berkas teks.".to_string())?
+                let m = std::fs::metadata(p).map_err(|e| trf("Berkas tidak bisa dibuka: {}", e))?;
+                if !m.is_file() && !p.starts_with("/proc") && !p.starts_with("/sys") { return Err(tr("Itu bukan berkas biasa.").into()) }
+                if m.len() > 8 << 20 { return Err(tr("Berkas lebih dari 8 MB, terlalu besar untuk editor ini.").into()) }
+                String::from_utf8(std::fs::read(p).map_err(|e| trf("Berkas tidak bisa dibuka: {}", e))?).map_err(|_| tr("Ini bukan berkas teks.").to_string())?
             }
         };
         Ok(Self::with_text(path, &text))
@@ -96,16 +96,16 @@ impl Editor {
         }
     }
     fn save(&mut self, cx: &mut Cx) {
-        let Some(p) = self.path.clone() else { self.sheet = Some(Sheet::SaveAs("Tanpa Judul.txt".into())); return };
+        let Some(p) = self.path.clone() else { self.sheet = Some(Sheet::SaveAs(format!("{}.txt", tr("Tanpa Judul")))); return };
         match write_atomic(&p, self.lines.join("\n").as_bytes()) {
-            Ok(()) => { self.saved = true; self.sheet = None; if self.close_after { cx.close() } else { cx.toast("Tersimpan") } }
-            Err(e) => { self.close_after = false; self.sheet = None; cx.toast(format!("Gagal menyimpan: {e}")) }
+            Ok(()) => { self.saved = true; self.sheet = None; if self.close_after { cx.close() } else { cx.toast(tr("Tersimpan")) } }
+            Err(e) => { self.close_after = false; self.sheet = None; cx.toast(trf("Gagal menyimpan: {}", e)) }
         }
     }
     fn save_as(&mut self, name: &str, cx: &mut Cx) {
         let p = if name.starts_with('/') { PathBuf::from(name) } else { home().join("Dokumen").join(name) };
-        if name.trim().is_empty() || name.ends_with('/') { return cx.toast("Nama tidak valid.") }
-        if p.exists() { return cx.toast("Nama itu sudah dipakai. Pilih nama lain.") }
+        if name.trim().is_empty() || name.ends_with('/') { return cx.toast(tr("Nama tidak valid.")) }
+        if p.exists() { return cx.toast(tr("Nama itu sudah dipakai. Pilih nama lain.")) }
         self.path = Some(p);
         self.save(cx);
         if !self.saved { self.path = None }
@@ -123,7 +123,7 @@ impl Editor {
         self.clamp();
     }
     fn sheet_rect(&self) -> Rect { rect((self.w - 440) / 2, 0, 440, 126) }
-    fn sheet_buttons(&self) -> [Rect; 3] { let r = self.sheet_rect(); [rect(r.x + 20, 78, 120, 30), rect(r.right() - 234, 78, 100, 30), rect(r.right() - 124, 78, 104, 30)] }
+    fn sheet_buttons(&self) -> [Rect; 3] { let r = self.sheet_rect(); [rect(r.x + 20, 78, 150, 30), rect(r.right() - 234, 78, 100, 30), rect(r.right() - 124, 78, 104, 30)] }
     fn sheet_ok(&mut self, cx: &mut Cx) {
         match self.sheet.take() {
             Some(Sheet::SaveAs(n)) => { self.sheet = None; self.save_as(&n, cx); if !self.saved { self.sheet = Some(Sheet::SaveAs(n)) } }
@@ -135,12 +135,12 @@ impl Editor {
 
 impl App for Editor {
     fn title(&self) -> String {
-        let n = self.path.as_ref().and_then(|p| p.file_name()).map_or("Tanpa Judul".into(), |n| n.to_string_lossy().into_owned());
-        if self.saved { n } else { n + " (diubah)" }
+        let n = self.path.as_ref().and_then(|p| p.file_name()).map_or(tr("Tanpa Judul").into(), |n| n.to_string_lossy().into_owned());
+        if self.saved { n } else { trf("{} (diubah)", n) }
     }
     fn menus(&self) -> Vec<Menu> {
-        vec![("Berkas", vec![item("Simpan", Some('s'), 1)]),
-             ("Ubah", vec![item("Urungkan", Some('z'), 2), item("Ulangi", Some('y'), 3), separator(), item("Potong", Some('x'), 4), item("Salin", Some('c'), 5), item("Tempel", Some('v'), 6), item("Pilih Semua", Some('a'), 7)])]
+        vec![(tr("Berkas"), vec![item(tr("Simpan"), Some('s'), 1)]),
+             (tr("Ubah"), vec![item(tr("Urungkan"), Some('z'), 2), item(tr("Ulangi"), Some('y'), 3), separator(), item(tr("Potong"), Some('x'), 4), item(tr("Salin"), Some('c'), 5), item(tr("Tempel"), Some('v'), 6), item(tr("Pilih Semua"), Some('a'), 7)])]
     }
     fn command(&mut self, cmd: u32, cx: &mut Cx) -> bool {
         if self.sheet.is_some() { return false }
@@ -183,7 +183,7 @@ impl App for Editor {
             let b = self.sheet_buttons();
             match s {
                 Sheet::SaveAs(n) => {
-                    c.text(r.x + 20, 12, Face::Ui, 13.0, t.text, "Simpan di folder Dokumen dengan nama");
+                    c.text(r.x + 20, 12, Face::Ui, 13.0, t.text, tr("Simpan di folder Dokumen dengan nama"));
                     let f = rect(r.x + 20, 36, r.w - 40, 30);
                     c.rrect(f, 6, t.field); c.rrect_outline(f, 6, 2.0, t.accent);
                     let old = c.push_clip(f.inset(4));
@@ -192,13 +192,13 @@ impl App for Editor {
                     c.set_clip(old);
                 }
                 Sheet::Closing => {
-                    c.text(r.x + 20, 16, Face::Bold, 14.0, t.text, "Simpan perubahan sebelum menutup?");
-                    c.text(r.x + 20, 42, Face::Ui, 13.0, t.dim, "Perubahan yang tidak disimpan akan hilang.");
-                    button(c, b[0], "Jangan Simpan", false);
+                    c.text(r.x + 20, 16, Face::Bold, 14.0, t.text, tr("Simpan perubahan sebelum menutup?"));
+                    c.text(r.x + 20, 42, Face::Ui, 13.0, t.dim, tr("Perubahan yang tidak disimpan akan hilang."));
+                    button(c, b[0], tr("Jangan Simpan"), false);
                 }
             }
-            button(c, b[1], "Batal", false);
-            button(c, b[2], "Simpan", true);
+            button(c, b[1], tr("Batal"), false);
+            button(c, b[2], tr("Simpan"), true);
         }
     }
     fn event(&mut self, e: Event, cx: &mut Cx) -> bool {

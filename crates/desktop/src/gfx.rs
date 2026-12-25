@@ -311,6 +311,16 @@ impl Canvas {
     }
 }
 
+#[cfg(test)]
+pub fn has_glyph(c: char) -> bool { FONTS.with(|f| f.borrow().faces[..2].iter().all(|f| f.lookup_glyph_index(c) != 0)) }
+
+/// Break into two lines at a space if it does not fit on one.
+pub fn two_lines(font: Face, size: f32, s: &str, max: i32) -> (String, String) {
+    if text_width(font, size, s) <= max { return (s.into(), String::new()) }
+    let at = s.char_indices().filter(|(i, c)| *c == ' ' && text_width(font, size, &s[..*i]) <= max).last().map(|(i, _)| i);
+    match at { Some(i) => (s[..i].into(), s[i + 1..].into()), None => (s.into(), String::new()) }
+}
+
 pub fn ellipsize(font: Face, size: f32, s: &str, max: i32) -> String {
     if text_width(font, size, s) <= max { return s.to_string() }
     let mut t: Vec<char> = s.chars().collect();

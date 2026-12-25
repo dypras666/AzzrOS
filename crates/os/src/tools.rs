@@ -7,7 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const NAMES: &[&str] = &["sh", "ls", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "echo", "printf", "pwd", "grep", "head", "tail", "wc", "sort", "uniq", "find", "du", "df", "ps", "kill",
-    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "reboot", "poweroff", "help"];
+    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "kernel", "reboot", "poweroff", "help"];
 
 type R = Result<i32, String>;
 fn ctx<T>(r: io::Result<T>, what: impl AsRef<Path>) -> Result<T, String> { r.map_err(|e| format!("{}: {e}", what.as_ref().display())) }
@@ -32,6 +32,7 @@ pub fn run(name: &str, a: &[String]) -> i32 {
     if let Ok(n) = std::ffi::CString::new(name) { unsafe { libc::prctl(libc::PR_SET_NAME, n.as_ptr()); } }
     let r = match name {
         "desktop" => desktop(),
+        "kernel" => crate::kernel::main(a),
         #[cfg(target_os = "linux")] "netd" => Ok(crate::net::run()),
         _ => tool(name, a),
     };
@@ -329,30 +330,14 @@ fn ping(host: &str) -> R {
 }
 
 fn wget(url: &str, out: Option<&str>) -> R {
-    let mut url = url.to_string();
-    for _ in 0..5 {
-        if url.starts_with("https://") { return Err("https is not supported yet, only http".into()) }
-        let r = url.strip_prefix("http://").unwrap_or(&url).to_string();
-        let (host, path) = r.split_once('/').map_or((r.as_str(), "/".to_string()), |(h, p)| (h, format!("/{p}")));
-        let addr = if host.contains(':') { host.to_string() } else { format!("{host}:80") };
-        let mut s = ctx(std::net::TcpStream::connect(&addr), &addr)?;
-        let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(30)));
-        write!(s, "GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: wget\r\nConnection: close\r\n\r\n").map_err(|e| e.to_string())?;
-        let mut r = BufReader::new(s);
-        let mut head = vec![];
-        loop { let mut l = String::new(); if r.read_line(&mut l).map_err(|e| e.to_string())? == 0 || l.trim().is_empty() { break } head.push(l.trim().to_string()); if head.len() > 200 { return Err("bad answer".into()) } }
-        let code: u32 = head.first().and_then(|l| l.split(' ').nth(1)?.parse().ok()).ok_or("bad answer")?;
-        let get = |k: &str| head.iter().find_map(|l| l.split_once(':').filter(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.trim().to_string()));
-        if (300..400).contains(&code) { url = get("location").ok_or("redirect without a target")?; if url.starts_with('/') { url = format!("http://{host}{url}") } continue }
-        if code != 200 { return Err(format!("server said {code}")) }
-        let name = out.map(String::from).unwrap_or_else(|| path.split('?').next().and_then(|p| p.rsplit('/').next()).filter(|n| !n.is_empty() && *n != "..").unwrap_or("index.html").to_string());
-        let n = if name == "-" { io::copy(&mut r, &mut io::stdout()) } else {
-            if out.is_none() && Path::new(&name).exists() { return Err(format!("{name} already exists; choose a name with -O")) }
-            io::copy(&mut r, &mut ctx(File::create(&name), &name)?)
-        }.map_err(|e| e.to_string())?;
-        if get("content-length").and_then(|l| l.parse::<u64>().ok()).is_some_and(|l| l != n) { return Err("the download was cut short".into()) }
-        if name != "-" { println!("{name}: {}", human(n)) }
-        return Ok(0);
-    }
-    Err("too many redirects".into())
+    let mut r = crate::http::get(url)?;
+    let path = r.url.strip_prefix("http://").unwrap_or(&r.url).split_once('/').map_or("", |p| p.1);
+    let name = out.map(String::from).unwrap_or_else(|| path.split('?').next().and_then(|p| p.rsplit('/').next()).filter(|n| !n.is_empty() && *n != "..").unwrap_or("index.html").to_string());
+    let n = if name == "-" { io::copy(&mut r.body, &mut io::stdout()) } else {
+        if out.is_none() && Path::new(&name).exists() { return Err(format!("{name} already exists; choose a name with -O")) }
+        io::copy(&mut r.body, &mut ctx(File::create(&name), &name)?)
+    }.map_err(|e| e.to_string())?;
+    if r.len.is_some_and(|l| l != n) { return Err("the download was cut short".into()) }
+    if name != "-" { println!("{name}: {}", human(n)) }
+    Ok(0)
 }

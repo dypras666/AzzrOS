@@ -1,5 +1,6 @@
 //! What a window's contents have to provide, and what they can ask of the desktop.
 use crate::gfx::*;
+pub use crate::lang::{tr, trf};
 use std::cell::Cell;
 use std::path::PathBuf;
 
@@ -9,10 +10,10 @@ pub enum AppKind { Files, Terminal, Editor, Calc, Monitor, Settings, About }
 impl AppKind {
     pub const DOCK: [AppKind; 6] = [AppKind::Files, AppKind::Terminal, AppKind::Editor, AppKind::Calc, AppKind::Monitor, AppKind::Settings];
     pub fn name(self) -> &'static str {
-        match self {
+        tr(match self {
             AppKind::Files => "Berkas", AppKind::Terminal => "Terminal", AppKind::Editor => "Editor Teks", AppKind::Calc => "Kalkulator",
             AppKind::Monitor => "Monitor Aktivitas", AppKind::Settings => "Pengaturan", AppKind::About => "Tentang",
-        }
+        })
     }
     pub fn single_window(self) -> bool { matches!(self, AppKind::Calc | AppKind::Monitor | AppKind::Settings | AppKind::About) }
 }
@@ -37,7 +38,7 @@ pub enum Event {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Power { Off, Reboot }
 
-pub enum Action { Open(AppKind, Option<PathBuf>), Close, Toast(String), SettingsChanged }
+pub enum Action { Open(AppKind, Option<PathBuf>), Close, Toast(String), SettingsChanged, Restart }
 
 pub struct Cx<'a> { pub actions: Vec<Action>, pub clipboard: &'a mut String, pub settings: &'a mut Settings }
 
@@ -69,9 +70,9 @@ pub trait App {
 }
 
 #[derive(Clone, PartialEq, Debug)]
-pub struct Settings { pub dark: bool, pub accent: usize, pub wallpaper: usize, pub utc_offset: i32 }
+pub struct Settings { pub dark: bool, pub accent: usize, pub wallpaper: usize, pub utc_offset: i32, pub lang: usize }
 
-impl Default for Settings { fn default() -> Self { Settings { dark: false, accent: 0, wallpaper: 0, utc_offset: 7 } } }
+impl Default for Settings { fn default() -> Self { Settings { dark: false, accent: 0, wallpaper: 0, utc_offset: 7, lang: 0 } } }
 
 pub const ACCENTS: [Color; 6] = [0xff2f6fed, 0xff8b54d9, 0xffd9487d, 0xffe0692f, 0xff2f9e5b, 0xff6b7280];
 
@@ -84,6 +85,7 @@ impl Settings {
         let mut s = Settings::default();
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
+            if k.trim() == "language" { if let Some(i) = crate::lang::LANGS.iter().position(|l| l.0 == v.trim()) { s.lang = i } continue }
             let n: i32 = v.trim().parse().unwrap_or(-99);
             match k.trim() {
                 "dark" => s.dark = n == 1,
@@ -96,7 +98,7 @@ impl Settings {
         s
     }
     pub fn serialize(&self) -> String {
-        format!("dark={}\naccent={}\nwallpaper={}\nutc_offset={}\n", self.dark as i32, self.accent, self.wallpaper, self.utc_offset)
+        format!("dark={}\naccent={}\nwallpaper={}\nutc_offset={}\nlanguage={}\n", self.dark as i32, self.accent, self.wallpaper, self.utc_offset, crate::lang::LANGS[self.lang].0)
     }
     pub fn save(&self) -> std::io::Result<()> { write_atomic(&Self::path(), self.serialize().as_bytes()) }
 }
@@ -135,11 +137,13 @@ impl Theme {
 
 thread_local!(static THEME: Cell<Theme> = Cell::new(Theme::new(&Settings::default())));
 pub fn theme() -> Theme { THEME.get() }
-pub fn set_theme(s: &Settings) { THEME.set(Theme::new(s)) }
+/// Colours and language, as chosen.
+pub fn set_theme(s: &Settings) { THEME.set(Theme::new(s)); crate::lang::set_lang(s.lang) }
 
 /// A push button. `primary` fills it with the accent colour.
 pub fn button(c: &mut Canvas, r: Rect, label: &str, primary: bool) {
     let t = theme();
+    debug_assert!(text_width(Face::Ui, 13.0, label) <= r.w - 8, "{label:?} does not fit its button");
     if primary { c.rrect(r, 6, t.accent) } else { c.rrect(r, 6, t.field); c.rrect_outline(r, 6, 1.0, t.line) }
     c.text_center(r, Face::Ui, 13.0, if primary { 0xffffffff } else { t.text }, label);
 }

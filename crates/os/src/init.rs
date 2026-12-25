@@ -1,6 +1,6 @@
 //! PID 1: bring the machine up, keep the services running, take it down cleanly.
 //! It must never panic or return: the kernel would stop with it.
-use crate::{disk, modules, tools};
+use crate::{disk, kernel, modules, tools};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt;
@@ -64,7 +64,13 @@ pub fn run() -> ! {
     }
     say("ready");
 
+    // A kernel on trial has passed once the desktop has stayed up for a while.
+    let mut trial = true;
     loop {
+        if trial && services.iter().any(|s| (s.argv[0] == "desktop" || s.tty.is_some()) && s.pid != 0 && s.started.elapsed() > Duration::from_secs(12)) {
+            trial = false;
+            if kernel::confirm() { say("the new kernel works and will be kept") }
+        }
         for s in &mut services { if s.pid == 0 && s.started.elapsed() >= s.wait { start(s) } }
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let sig = unsafe { libc::sigtimedwait(&set, &mut info, &libc::timespec { tv_sec: 1, tv_nsec: 0 }) };

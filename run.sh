@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 img=build/amrbianos-vm.img disk=build/vm-disk.img
 [ -f "$img" ] || ./build.sh vm
 if [ "${1:-}" = --reset ] || [ ! -f "$disk" ]; then cp "$img" "$disk"; truncate -s 2G "$disk"
-elif ! cmp -s -n $((18 << 20)) -i $((1 << 20)) "$img" "$disk"; then
+elif part() { dd if="$1" bs=1048576 skip=1 count=18 2>/dev/null; }; ! cmp -s <(part "$img") <(part "$disk"); then
   # A newer build: replace the system partition (1 to 19 MiB) and leave the files on the other one alone.
   if pgrep -f "qemu-system-aarch64 -name amrbianos " >/dev/null; then echo "amrbianos is already running; shut it down first" >&2; exit 1; fi
   if [ "$(dd if="$img" bs=1 skip=1056 count=16 2>/dev/null | xxd -p)" = "$(dd if="$disk" bs=1 skip=1056 count=16 2>/dev/null | xxd -p)" ]; then

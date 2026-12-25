@@ -7,21 +7,21 @@ pub fn facts() -> Vec<(&'static str, String)> {
     let mem = super::monitor::memory();
     let model = Some(read("/proc/device-tree/model")).filter(|s| !s.is_empty()).or_else(|| Some(read("/sys/class/dmi/id/product_name")).filter(|s| !s.is_empty()));
     vec![
-        ("Perangkat", model.unwrap_or_else(|| "Tidak dikenal".into())),
-        ("Prosesor", format!("{} inti, {}", std::thread::available_parallelism().map_or(1, |n| n.get()), std::env::consts::ARCH)),
-        ("Memori", if mem.1 > 0 { human(mem.1 * 1024) } else { "Tidak diketahui".into() }),
-        ("Kernel", Some(read("/proc/sys/kernel/osrelease")).filter(|s| !s.is_empty()).unwrap_or_else(|| "Pratinjau".into())),
+        (tr("Perangkat"), model.unwrap_or_else(|| tr("Tidak dikenal").into())),
+        (tr("Prosesor"), format!("{}, {}", trf("{} inti", std::thread::available_parallelism().map_or(1, |n| n.get())), std::env::consts::ARCH)),
+        (tr("Memori"), if mem.1 > 0 { human(mem.1 * 1024) } else { tr("Tidak diketahui").into() }),
+        (tr("Kernel"), Some(read("/proc/sys/kernel/osrelease")).filter(|s| !s.is_empty()).unwrap_or_else(|| tr("Pratinjau").into())),
     ]
 }
 
 impl App for About {
-    fn title(&self) -> String { "Tentang".into() }
+    fn title(&self) -> String { tr("Tentang").into() }
     fn draw(&mut self, c: &mut Canvas) {
         let t = theme();
         c.fill(c.bounds(), t.panel);
         c.blit(&icons::icon(AppKind::About, 92), c.w / 2 - 46, 18);
         c.text_center(rect(0, 118, c.w, 30), Face::Bold, 21.0, t.text, "amrbianos");
-        c.text_center(rect(0, 147, c.w, 20), Face::Ui, 13.0, t.dim, concat!("Versi ", env!("CARGO_PKG_VERSION"), ", kernel dari Armbian"));
+        c.text_center(rect(0, 147, c.w, 20), Face::Ui, 13.0, t.dim, &trf("Versi {}, kernel dari Armbian", env!("CARGO_PKG_VERSION")));
         for (i, (k, v)) in facts().iter().enumerate() {
             let y = 186 + i as i32 * 27;
             let w = text_width(Face::Bold, 13.0, k);

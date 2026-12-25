@@ -3,6 +3,7 @@ pub mod app;
 pub mod apps;
 pub mod gfx;
 pub mod icons;
+pub mod lang;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod wallpaper;

@@ -12,7 +12,7 @@ pub fn default_size(k: AppKind) -> (i32, i32) {
 pub fn create(k: AppKind, path: Option<PathBuf>) -> Result<Box<dyn App>, String> {
     Ok(match k {
         AppKind::Files => Box::new(files::Files::new(path)),
-        AppKind::Terminal => Box::new(terminal::Terminal::new().map_err(|e| format!("Terminal gagal dibuka: {e}"))?),
+        AppKind::Terminal => Box::new(terminal::Terminal::new().map_err(|e| trf("Terminal gagal dibuka: {}", e))?),
         AppKind::Editor => Box::new(editor::Editor::open(path)?),
         AppKind::Calc => Box::<calc::Calc>::default(),
         AppKind::Monitor => Box::new(monitor::Monitor::new()),

@@ -6,7 +6,11 @@ extern crate alloc;
 use alloc::{format, string::String, vec::Vec};
 use core::ffi::c_void;
 use uefi::boot::{self, LoadImageSource};
+use uefi::boot::ScopedProtocol;
+use uefi::proto::device_path::{DevicePath, DeviceSubType, DeviceType};
 use uefi::proto::loaded_image::LoadedImage;
+use uefi::proto::media::file::{File, FileAttribute, FileMode};
+use uefi::proto::media::fs::SimpleFileSystem;
 use uefi::{cstr16, entry, guid, println, CStr16, CString16, Guid, Status};
 
 /// The protocol through which Linux asks for its initrd.
@@ -49,9 +53,84 @@ fn unpack(f: &[u8]) -> Result<Vec<u8>, String> {
     if out.len() == n { Ok(out) } else { Err("kernel is incomplete".into()) }
 }
 
+/// The FAT volume on the disk we were started from, other than our own, that holds updated kernels.
+fn data_volume() -> Option<ScopedProtocol<SimpleFileSystem>> {
+    let ours = boot::open_protocol_exclusive::<LoadedImage>(boot::image_handle()).ok()?.device()?;
+    // Everything in the device path before the partition: the same for all partitions of a disk.
+    let disk = |h| -> Option<Vec<u8>> {
+        let p = boot::open_protocol_exclusive::<DevicePath>(h).ok()?;
+        let mut v = Vec::new();
+        for n in p.node_iter() {
+            if n.full_type() == (DeviceType::MEDIA, DeviceSubType::MEDIA_HARD_DRIVE) { return Some(v) }
+            v.extend([n.device_type().0, n.sub_type().0]);
+            v.extend(n.data());
+        }
+        None
+    };
+    let home = disk(ours)?;
+    boot::find_handles::<SimpleFileSystem>().ok()?.into_iter().filter(|h| *h != ours && disk(*h).as_ref() == Some(&home)).find_map(|h| {
+        let mut fs = boot::open_protocol_exclusive::<SimpleFileSystem>(h).ok()?;
+        fs.open_volume().ok()?.open(STATE, FileMode::Read, FileAttribute::empty()).ok()?;
+        Some(fs)
+    })
+}
+
+const STATE: &CStr16 = cstr16!("\\boot\\state");
+/// Length of each of the two lines in the state file; see crates/os/src/kernel.rs.
+const LINE: usize = 128;
+
+fn crc32(d: &[u8]) -> u32 {
+    let mut t = [0u32; 256];
+    for (i, e) in t.iter_mut().enumerate() { *e = (0..8).fold(i as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb88320 } else { c >> 1 }) }
+    !d.iter().fold(!0, |c, b| c >> 8 ^ t[(c as u8 ^ b) as usize])
+}
+
+/// The updated kernel and its drivers, if there is one that works or has not been tried yet.
+fn update(mut fs: ScopedProtocol<SimpleFileSystem>) -> Result<Option<(Vec<u8>, Vec<u8>)>, String> {
+    let mut root = fs.open_volume().map_err(|e| format!("data partition: {e}"))?;
+    let mut f = root.open(STATE, FileMode::ReadWrite, FileAttribute::empty()).map_err(|e| format!("state: {e}"))?.into_regular_file().ok_or("state is not a file")?;
+    let mut raw = [0u8; 2 * LINE];
+    if f.read(&mut raw).map_err(|e| format!("state: {e}"))? != raw.len() { return Err("state is damaged".into()) }
+    let text = core::str::from_utf8(&raw).map_err(|_| "state is damaged")?;
+    // Overwrites four letters in place; must have reached the disk before the kernel is started.
+    let mut mark = |m: &[u8; 4]| -> Result<(), String> { f.set_position(0).map_err(|e| format!("state: {e}"))?; f.write(m).map_err(|e| format!("state: {:?}", e.status()))?; f.flush().map_err(|e| format!("state: {e}")) };
+    let mut load = |line: &str| -> Result<(Vec<u8>, Vec<u8>), String> {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        let [_, name, a, b, c, d] = w[..] else { return Err("state is damaged".into()) };
+        let mut get = |kind: &str, len: &str, sum: &str| -> Result<Vec<u8>, String> {
+            let (len, sum) = (len.parse::<usize>().ok().filter(|n| *n < 512 << 20).ok_or("state is damaged")?, u32::from_str_radix(sum, 16).map_err(|_| "state is damaged")?);
+            let p = CString16::try_from(format!("\\boot\\{kind}-{name}").as_str()).map_err(|_| "state is damaged")?;
+            let mut f = root.open(&p, FileMode::Read, FileAttribute::empty()).map_err(|e| format!("{p}: {e}"))?.into_regular_file().ok_or("not a file")?;
+            let mut v = alloc::vec![0u8; len];
+            let mut n = 0;
+            while n < len { match f.read(&mut v[n..]).map_err(|e| format!("{p}: {:?}", e.status()))? { 0 => break, k => n += k } }
+            if n == len && crc32(&v) == sum { Ok(v) } else { Err(format!("{p} is damaged")) }
+        };
+        let (k, d) = (get("kernel", a, b)?, get("drivers", c, d)?);
+        println!("kernel {name}");
+        Ok((unpack(&k)?, d))
+    };
+    let (first, second) = text.split_at(LINE);
+    match &first[..4] {
+        "good" => match load(first) { Ok(k) => return Ok(Some(k)), Err(e) => { println!("{e}"); mark(b"bad ")? } },
+        "new " => match load(first) { Ok(k) => { mark(b"try ")?; return Ok(Some(k)) } Err(e) => { println!("{e}"); mark(b"bad ")? } },
+        // Started last time, and never reported back.
+        "try " => { println!("The new kernel did not work; using the previous one."); mark(b"bad ")? }
+        _ => {}
+    }
+    if second.starts_with("good") { load(second).map(Some) } else { Ok(None) }
+}
+
 fn start() -> Result<(), String> {
-    let kernel = unpack(&read(cstr16!("\\amr\\kernel.zst"))?)?;
-    let initrd = read(cstr16!("\\amr\\initrd.zst"))?.leak();
+    let mut initrd = read(cstr16!("\\amr\\initrd.zst"))?;
+    let mut updated = None;
+    if let Some(d) = data_volume() { match update(d) { Ok(u) => updated = u, Err(e) => println!("Updated kernel not used: {e}") } }
+    let kernel = match updated {
+        // Its drivers follow our own archive, whose files they replace.
+        Some((kernel, drivers)) => { while initrd.len() % 4 != 0 { initrd.push(0) } initrd.extend(drivers); kernel }
+        None => unpack(&read(cstr16!("\\amr\\kernel.zst"))?)?,
+    };
+    let initrd = initrd.leak();
     let options = String::from_utf8(read(cstr16!("\\amr\\cmdline.txt"))?).map_err(|_| "cmdline.txt is not text")?;
     let options = CString16::try_from(options.trim()).map_err(|_| "cmdline.txt has unusual characters")?;
 

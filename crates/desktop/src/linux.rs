@@ -254,7 +254,7 @@ pub fn run() -> io::Result<()> {
     let cur = pointer_image();
     let mut d = Desktop::new(screen.w, screen.h, Settings::load());
     d.on_power = Box::new(|p| unsafe { libc::sync(); libc::kill(1, if p == Power::Off { libc::SIGUSR2 } else { libc::SIGTERM }); });
-    if std::env::var_os("AMR_VOLATILE").is_some() { d.toast("Penyimpanan tidak ditemukan. Berkas hilang saat komputer mati.") }
+    if std::env::var_os("AMR_VOLATILE").is_some() { d.toast(tr("Penyimpanan tidak ditemukan. Berkas hilang saat komputer mati.")) }
     eprintln!("desktop: {}x{} ready", screen.w, screen.h);
 
     let mut devs: Vec<Device> = vec![];

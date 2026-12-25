@@ -51,13 +51,13 @@ impl Monitor {
 }
 
 impl App for Monitor {
-    fn title(&self) -> String { "Monitor Aktivitas".into() }
-    fn menus(&self) -> Vec<Menu> { vec![("Proses", vec![item("Hentikan Proses", Some('k'), 1), item("Paksa Berhenti", None, 2)])] }
+    fn title(&self) -> String { tr("Monitor Aktivitas").into() }
+    fn menus(&self) -> Vec<Menu> { vec![(tr("Proses"), vec![item(tr("Hentikan Proses"), Some('k'), 1), item(tr("Paksa Berhenti"), None, 2)])] }
     fn command(&mut self, cmd: u32, cx: &mut Cx) -> bool {
         match self.sel {
-            Some(1) => cx.toast("Proses init tidak bisa dihentikan."),
-            Some(p) => if unsafe { libc::kill(p, if cmd == 1 { libc::SIGTERM } else { libc::SIGKILL }) } != 0 { cx.toast(format!("Gagal menghentikan proses {p}.")) },
-            None => cx.toast("Pilih proses dulu."),
+            Some(1) => cx.toast(tr("Proses init tidak bisa dihentikan.")),
+            Some(p) => if unsafe { libc::kill(p, if cmd == 1 { libc::SIGTERM } else { libc::SIGKILL }) } != 0 { cx.toast(trf("Gagal menghentikan proses {}.", p)) },
+            None => cx.toast(tr("Pilih proses dulu.")),
         }
         true
     }
@@ -65,7 +65,7 @@ impl App for Monitor {
         let t = theme();
         let (used, total) = memory();
         let half = (c.w - 48) / 2;
-        for (i, (label, value)) in [("CPU", format!("{:.0}%", self.cpu.back().unwrap_or(&0.0))), ("Memori", format!("{} / {}", human(used * 1024), human(total * 1024)))].iter().enumerate() {
+        for (i, (label, value)) in [("CPU", format!("{:.0}%", self.cpu.back().unwrap_or(&0.0))), (tr("Memori"), format!("{} / {}", human(used * 1024), human(total * 1024)))].iter().enumerate() {
             let r = rect(16 + i as i32 * (half + 16), 14, half, 88);
             c.rrect(r, 10, t.panel);
             c.text(r.x + 14, r.y + 10, Face::Bold, 13.0, t.text, label);
@@ -83,7 +83,7 @@ impl App for Monitor {
                 if total > 0 { c.rrect(rect(b.x, b.y, ((b.w as u64 * used / total) as i32).max(10), b.h), 5, t.accent) }
             }
         }
-        let cols = [(24, "Nama"), (c.w - 280, "PID"), (c.w - 200, "CPU"), (c.w - 110, "Memori")];
+        let cols = [(24, tr("Nama")), (c.w - 280, "PID"), (c.w - 200, "CPU"), (c.w - 110, tr("Memori"))];
         for (i, (x, n)) in cols.iter().enumerate() { let on = (i == 2 && !self.by_mem) || (i == 3 && self.by_mem); c.text(*x, TOP - 26, Face::Bold, 12.0, if on { t.accent } else { t.dim }, n); }
         c.fill(rect(0, TOP - 4, c.w, 1), t.line);
         let list = rect(0, TOP, c.w, c.h - TOP - 48);
@@ -98,8 +98,8 @@ impl App for Monitor {
         }
         c.set_clip(old);
         c.fill(rect(0, c.h - 48, c.w, 1), t.line);
-        button(c, rect(c.w - 136, c.h - 39, 120, 30), "Hentikan", false);
-        c.text_in(rect(24, c.h - 48, 200, 48), Face::Ui, 12.0, t.dim, &format!("{} proses", self.procs.len()));
+        button(c, rect(c.w - 136, c.h - 39, 120, 30), tr("Hentikan"), false);
+        c.text_in(rect(24, c.h - 48, 200, 48), Face::Ui, 12.0, t.dim, &trf("{} proses", self.procs.len()));
     }
     fn event(&mut self, e: Event, cx: &mut Cx) -> bool {
         let w = self.w;

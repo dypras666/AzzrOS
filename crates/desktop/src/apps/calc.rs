@@ -1,4 +1,4 @@
-use crate::{app::*, gfx::*};
+use crate::{app::*, gfx::*, lang::decimal};
 
 pub struct Calc { expr: String, result: Option<String>, hover: Option<usize>, w: i32, h: i32 }
 impl Default for Calc { fn default() -> Self { Calc { expr: String::new(), result: None, hover: None, w: 264, h: 334 } } }
@@ -12,18 +12,19 @@ impl Calc {
     }
     fn press(&mut self, k: &str) {
         // After "=", a digit starts afresh and an operator carries on from the result.
-        if let Some(r) = self.result.take() { self.expr = if "÷×−+".contains(k) && r != "Tidak valid" { r } else { String::new() } }
+        if let Some(r) = self.result.take() { self.expr = if "÷×−+".contains(k) && eval(&r).is_some() { r } else { String::new() } }
         match k {
             "C" => self.expr.clear(),
             "⌫" => { self.expr.pop(); }
-            "=" => if !self.expr.is_empty() { self.result = Some(eval(&self.expr).map_or("Tidak valid".into(), format)) },
+            "=" => if !self.expr.is_empty() { self.result = Some(eval(&self.expr).map_or(tr("Tidak valid").into(), format)) },
+            "," => if self.expr.len() < 60 { self.expr.push(decimal()) },
             k => if self.expr.len() < 60 { self.expr.push_str(k) },
         }
     }
 }
 
 impl App for Calc {
-    fn title(&self) -> String { "Kalkulator".into() }
+    fn title(&self) -> String { tr("Kalkulator").into() }
     fn draw(&mut self, c: &mut Canvas) {
         let t = theme();
         c.fill(c.bounds(), t.panel);
@@ -40,10 +41,11 @@ impl App for Calc {
             c.rrect(r, 10, bg);
             if self.hover == Some(i) { c.rrect(r, 10, if op { 0x20ffffff } else { t.hover }) }
             let fg = if op { 0xffffffff } else { t.text };
+            let mut dot = [0; 4];
             if *k == "⌫" {
                 let (x, y) = (r.x as f32 + r.w as f32 / 2.0, r.y as f32 + r.h as f32 / 2.0);
                 c.line(x - 8.0, y, x + 8.0, y, 2.0, fg); c.line(x - 8.0, y, x - 3.0, y - 5.0, 2.0, fg); c.line(x - 8.0, y, x - 3.0, y + 5.0, 2.0, fg);
-            } else { c.text_center(r, Face::Ui, 18.0, fg, k) }
+            } else { c.text_center(r, Face::Ui, 18.0, fg, if *k == "," { decimal().encode_utf8(&mut dot) } else { k }) }
         }
     }
     fn event(&mut self, e: Event, _cx: &mut Cx) -> bool {
@@ -73,7 +75,7 @@ pub fn format(v: f64) -> String {
         let s = format!("{v:.10}");
         s.trim_end_matches('0').trim_end_matches('.').to_string()
     };
-    if s == "-0" { "0".into() } else { s.replace('.', ",") }
+    if s == "-0" { "0".into() } else { s.replace('.', decimal().encode_utf8(&mut [0; 4])) }
 }
 
 /// Evaluate + - * / and brackets; both `,` and `.` are decimal marks.

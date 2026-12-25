@@ -219,7 +219,7 @@ impl Drop for Terminal {
 
 impl App for Terminal {
     fn title(&self) -> String { self.scr.title.clone().unwrap_or_else(|| "Terminal".into()) }
-    fn menus(&self) -> Vec<Menu> { vec![("Ubah", vec![item("Salin", Some('c'), 1), item("Tempel", Some('v'), 2), separator(), item("Bersihkan", Some('k'), 3)])] }
+    fn menus(&self) -> Vec<Menu> { vec![(tr("Ubah"), vec![item(tr("Salin"), Some('c'), 1), item(tr("Tempel"), Some('v'), 2), separator(), item(tr("Bersihkan"), Some('k'), 3)])] }
     fn command(&mut self, cmd: u32, cx: &mut Cx) -> bool {
         match cmd {
             1 => { let s = self.selected(); if !s.is_empty() { *cx.clipboard = s } }

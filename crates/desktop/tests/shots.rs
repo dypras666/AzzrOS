@@ -151,6 +151,42 @@ fn screen_changes_size() {
     assert!(r.x >= 0 && r.right() <= 640 && r.bottom() <= 480);
 }
 
+/// Every program in every language; in a debug build this also fails if a button is too small for its text.
+#[test]
+fn all_languages() {
+    std::env::set_var("AMR_KERNEL", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/kernel.sh"));
+    for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() {
+        let mut d = Desktop::new(1280, 800, Settings { lang: i, ..Default::default() });
+        d.save_settings = false;
+        for k in [AppKind::Files, AppKind::Editor, AppKind::Monitor, AppKind::Calc, AppKind::About] {
+            d.open(k, None);
+            if k == AppKind::Files { cmd(&mut d, Key::Char('d')) }
+            if k == AppKind::Editor { keys(&mut d, "x"); cmd(&mut d, Key::Char('w')) }
+            settle(&mut d);
+        }
+        shot(&d.frame, &format!("lang-{code}-programs"));
+        d.open(AppKind::Settings, None);
+        let (x, y) = d.front_origin().unwrap();
+        for page in 0..5 { click(&mut d, x + 60, y + 38 + 24 + page * 34); settle(&mut d) }
+        shot(&d.frame, &format!("lang-{code}-language"));
+        click(&mut d, x + 60, y + 38 + 24 + 5 * 34);
+        std::thread::sleep(Duration::from_millis(900));
+        settle(&mut d);
+        click(&mut d, x + 250, y + 38 + 316); // check
+        for _ in 0..3 { settle(&mut d) }
+        shot(&d.frame, &format!("lang-{code}-kernel"));
+        click(&mut d, 80, 10);
+        settle(&mut d);
+        d.key(Key::Esc);
+        cmd(&mut d, Key::Char(' '));
+        settle(&mut d);
+        shot(&d.frame, &format!("lang-{code}-search"));
+        d.key(Key::Esc);
+        settle(&mut d);
+        assert_damage_is_complete(&mut d, code);
+    }
+}
+
 #[test]
 fn frame_time() {
     let mut d = Desktop::new(1920, 1080, Settings::default());

@@ -1,5 +1,5 @@
 //! Windows, menu bar, dock, launcher, and the compositor that puts them on screen.
-use crate::{app::*, apps, gfx::*, icons, wallpaper};
+use crate::{app::*, apps, gfx::*, icons, lang, wallpaper};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -120,9 +120,7 @@ impl Desktop {
 
     fn clock_text(&self) -> String {
         let (_, mo, d, h, m, wd) = civil(now_secs() + self.settings.utc_offset as i64 * 3600);
-        const D: [&str; 7] = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-        const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-        format!("{} {} {}  {:02}.{:02}", D[wd as usize % 7], d, M[(mo as usize - 1) % 12], h, m)
+        format!("{} {} {}  {}", lang::day(wd as usize), d, lang::month(mo as usize - 1), lang::time(h, m))
     }
 
     // ---- windows -------------------------------------------------------------------------
@@ -238,6 +236,7 @@ impl Desktop {
                 Action::Close => if let Some(i) = self.index(id) { self.remove(i) },
                 Action::Toast(s) => self.toast(s),
                 Action::SettingsChanged => self.apply_settings(),
+                Action::Restart => { self.confirm = Some(Power::Reboot); self.damage_all() }
             }
         }
     }
@@ -249,28 +248,28 @@ impl Desktop {
         self.focus_changed();
         self.damage_all();
         if self.save_settings {
-            if let Err(e) = self.settings.save() { self.toast(format!("Pengaturan tidak tersimpan: {e}")) }
+            if let Err(e) = self.settings.save() { self.toast(trf("Pengaturan tidak tersimpan: {}", e)) }
         }
     }
 
     // ---- menus ---------------------------------------------------------------------------
 
     fn menus(&self) -> Vec<(String, Vec<MenuItem>)> {
-        let mut v = vec![(String::new(), vec![item("Tentang Komputer Ini", None, C_ABOUT), item("Pengaturan…", Some(','), C_SETTINGS), item("Cari…", Some(' '), C_FIND),
-                                              separator(), item("Mulai Ulang…", None, C_REBOOT), item("Matikan…", None, C_OFF)])];
+        let mut v = vec![(String::new(), vec![item(tr("Tentang Komputer Ini"), None, C_ABOUT), item(tr("Pengaturan…"), Some(','), C_SETTINGS), item(tr("Cari…"), Some(' '), C_FIND),
+                                              separator(), item(tr("Mulai Ulang…"), None, C_REBOOT), item(tr("Matikan…"), None, C_OFF)])];
         let Some(i) = self.focused() else {
-            v.push((AppKind::Files.name().into(), vec![item("Jendela Berkas Baru", Some('n'), C_NEW)]));
+            v.push((AppKind::Files.name().into(), vec![item(tr("Jendela Berkas Baru"), Some('n'), C_NEW)]));
             return v;
         };
         let w = &self.wins[i];
         let name = w.kind.name();
         let mut own = vec![];
-        if !w.kind.single_window() { own.push(item("Jendela Baru", Some('n'), C_NEW)); own.push(separator()) }
-        own.push(item(&format!("Keluar dari {name}"), Some('q'), C_QUIT));
+        if !w.kind.single_window() { own.push(item(tr("Jendela Baru"), Some('n'), C_NEW)); own.push(separator()) }
+        own.push(item(&trf("Keluar dari {}", name), Some('q'), C_QUIT));
         v.push((name.into(), own));
         v.extend(w.app.menus().into_iter().map(|(n, m)| (n.to_string(), m)));
-        v.push(("Jendela".into(), vec![item("Minimalkan", Some('m'), C_MIN), item("Perbesar", None, C_ZOOM), item("Ubin Kiri", None, C_LEFT), item("Ubin Kanan", None, C_RIGHT),
-                                       separator(), item("Tutup", Some('w'), C_CLOSE)]));
+        v.push((tr("Jendela").into(), vec![item(tr("Minimalkan"), Some('m'), C_MIN), item(tr("Perbesar"), None, C_ZOOM), item(tr("Ubin Kiri"), None, C_LEFT), item(tr("Ubin Kanan"), None, C_RIGHT),
+                                       separator(), item(tr("Tutup"), Some('w'), C_CLOSE)]));
         v
     }
 
@@ -418,7 +417,7 @@ impl Desktop {
         match l.hits.get(i) {
             Some(Hit::App(k)) => self.open(*k, None),
             Some(Hit::File(p)) => { let k = if p.is_dir() { AppKind::Files } else { AppKind::Editor }; self.open(k, Some(p.clone())) }
-            Some(Hit::Sum(s)) => { self.clipboard = s.clone(); self.toast(format!("{s} disalin")) }
+            Some(Hit::Sum(s)) => { self.clipboard = s.clone(); self.toast(trf("{} disalin", &s)) }
             None => {}
         }
     }
@@ -473,7 +472,7 @@ impl Desktop {
             let ids: Vec<u32> = self.wins.iter().map(|w| w.id).collect();
             for id in ids {
                 let Some(i) = self.index(id) else { continue };
-                if !self.wins[i].app.may_close() { self.raise(i); return self.toast("Simpan dulu dokumen yang belum disimpan.") }
+                if !self.wins[i].app.may_close() { self.raise(i); return self.toast(tr("Simpan dulu dokumen yang belum disimpan.")) }
             }
             (self.on_power)(p);
         }
@@ -761,7 +760,10 @@ impl Desktop {
             f.shadow(r, 13, 20, 4, 50);
             f.glass(r, 13, with_alpha(t.glass, 215));
             icons::logo(f, r.x as f32 + 28.0, r.y as f32 + 28.0, 12.0, t.accent);
-            f.text_in(rect(r.x + 52, r.y, r.w - 64, r.h), Face::Ui, 13.0, t.text, s);
+            let (a, b) = two_lines(Face::Ui, 13.0, s, r.w - 64);
+            let h = if b.is_empty() { r.h } else { 26 };
+            f.text_in(rect(r.x + 52, r.y + (r.h - h) / 2 - if b.is_empty() { 0 } else { 9 }, r.w - 64, h), Face::Ui, 13.0, t.text, &a);
+            if !b.is_empty() { f.text_in(rect(r.x + 52, r.y + (r.h - h) / 2 + 9, r.w - 64, h), Face::Ui, 13.0, t.text, &b) }
         }
         if let Some(p) = self.confirm {
             let (no, yes) = self.confirm_buttons();
@@ -770,10 +772,10 @@ impl Desktop {
             f.shadow(r, 14, SHADOW, 10, 110);
             f.rrect(r, 14, t.panel);
             f.rrect_outline(r, 14, 1.0, t.line);
-            let (q, b) = if p == Power::Off { ("Matikan komputer?", "Matikan") } else { ("Mulai ulang komputer?", "Mulai Ulang") };
+            let (q, b) = if p == Power::Off { (tr("Matikan komputer?"), tr("Matikan")) } else { (tr("Mulai ulang komputer?"), tr("Mulai Ulang")) };
             f.text(r.x + 24, r.y + 26, Face::Bold, 16.0, t.text, q);
-            f.text(r.x + 24, r.y + 58, Face::Ui, 13.0, t.dim, "Program yang masih berjalan akan dihentikan.");
-            button(f, no, "Batal", false);
+            f.text(r.x + 24, r.y + 58, Face::Ui, 13.0, t.dim, tr("Program yang masih berjalan akan dihentikan."));
+            button(f, no, tr("Batal"), false);
             button(f, yes, b, true);
         }
         let b = self.frame.bounds();
@@ -807,7 +809,7 @@ impl Desktop {
             if on { f.rrect(r, 5, t.accent) }
             f.text_in(rect(r.x + 12, r.y, r.w - 12, h), Face::Ui, 13.0, if on { 0xffffffff } else { t.text }, &it.label);
             if let Some(k) = it.key {
-                let s = if k == ' ' { "⌘ Spasi".to_string() } else { format!("⌘ {}", k.to_ascii_uppercase()) };
+                let s = if k == ' ' { format!("⌘ {}", tr("Spasi")) } else { format!("⌘ {}", k.to_ascii_uppercase()) };
                 let w = text_width(Face::Ui, 13.0, &s);
                 f.text_in(rect(r.right() - w - 10, r.y, w + 4, h), Face::Ui, 13.0, if on { 0xffffffff } else { t.dim }, &s);
             }
@@ -827,7 +829,7 @@ impl Desktop {
         f.circle(cx, cy, 6.0, t.panel);
         f.line(cx + 6.0, cy + 6.0, cx + 11.0, cy + 11.0, 2.4, t.dim);
         let q = rect(r.x + 52, r.y, r.w - 70, 56);
-        if l.query.is_empty() { f.text_in(q, Face::Ui, 20.0, t.dim, "Cari program, berkas, atau hitung") } else { f.text_in(q, Face::Ui, 20.0, t.text, &l.query) }
+        if l.query.is_empty() { f.text_in(q, Face::Ui, 20.0, t.dim, tr("Cari program, berkas, atau hitung")) } else { f.text_in(q, Face::Ui, 20.0, t.text, &l.query) }
         let cw = if l.query.is_empty() { 0 } else { text_width(Face::Ui, 20.0, &l.query).min(q.w) };
         f.fill(rect(q.x + cw + 1, q.y + 16, 2, 24), t.accent);
         if !l.hits.is_empty() { f.fill(rect(r.x, r.y + 56, r.w, 1), t.line) }
@@ -839,13 +841,13 @@ impl Desktop {
             let label = rect(row.x + 48, row.y, row.w / 2 - 20, row.h);
             let note = rect(row.x + row.w / 2 + 36, row.y, row.w / 2 - 46, row.h);
             match h {
-                Hit::App(k) => { f.blit(&icons::icon(*k, 28), row.x + 10, row.y + 5); f.text_in(label, Face::Ui, 14.0, fg, k.name()); f.text_in(note, Face::Ui, 12.0, dim, "Program") }
+                Hit::App(k) => { f.blit(&icons::icon(*k, 28), row.x + 10, row.y + 5); f.text_in(label, Face::Ui, 14.0, fg, k.name()); f.text_in(note, Face::Ui, 12.0, dim, tr("Program")) }
                 Hit::File(p) => {
                     if p.is_dir() { icons::folder(f, row.x + 12, row.y + 7, 24) } else { icons::file(f, row.x + 12, row.y + 7, 24) }
                     f.text_in(label, Face::Ui, 14.0, fg, &p.file_name().unwrap_or_default().to_string_lossy());
                     f.text_in(note, Face::Ui, 12.0, dim, &p.parent().unwrap_or(p).to_string_lossy());
                 }
-                Hit::Sum(s) => { f.blit(&icons::icon(AppKind::Calc, 28), row.x + 10, row.y + 5); f.text_in(label, Face::Bold, 14.0, fg, &format!("= {s}")); f.text_in(note, Face::Ui, 12.0, dim, "Enter untuk menyalin") }
+                Hit::Sum(s) => { f.blit(&icons::icon(AppKind::Calc, 28), row.x + 10, row.y + 5); f.text_in(label, Face::Bold, 14.0, fg, &format!("= {s}")); f.text_in(note, Face::Ui, 12.0, dim, tr("Enter untuk menyalin")) }
             }
         }
     }
