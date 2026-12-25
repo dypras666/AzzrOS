@@ -3,7 +3,7 @@
 
 //! Lets Windows and macOS open the shared folder. The kernel's ksmbd does the work; it asks this program
 //! over a generic netlink socket who may sign in and what is shared.
-use crate::{session, smb};
+use crate::{record, session, smb};
 use accounts::User;
 use desktop::sharing::{Sharing, FILES_STATUS, FOLDER};
 use net::rpc::{Pipe, Share, DISK, PIPE};
@@ -17,6 +17,7 @@ const STARTING_UP: u8 = 2;
 const LOGIN: u8 = 4;
 const SHARE_CONFIG: u8 = 6;
 const TREE_CONNECT: u8 = 8;
+const LOGOUT: u8 = 11;
 const RPC: u8 = 12;
 const SPNEGO: u8 = 14;
 const LOGIN_EXT: u8 = 16;
@@ -82,6 +83,12 @@ fn attributes(mut b: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
         b = b.get(n.next_multiple_of(4)..).unwrap_or(&[]);
         Some((id, v))
     })
+}
+
+/// Who it can have been. The kernel does not say: it has a place for the address in its questions, but never fills it in.
+fn visitors() -> String {
+    let all: Vec<String> = ["tcp", "tcp6"].iter().flat_map(|t| net::connected(&fs::read_to_string(format!("/proc/net/{t}")).unwrap_or_default(), 445)).map(|a| a.to_string()).collect();
+    if all.is_empty() { "(network)".into() } else { all.join(" or ") }
 }
 
 const CONTROL: &str = "/sys/class/ksmbd-control";
@@ -190,11 +197,20 @@ impl Server {
                 const NO_USER: u16 = 3; const NO_SHARE: u16 = 2; const MAY_WRITE: u16 = 4;
                 let (user, share) = (text(q.get(24..72)?), text(q.get(72..136)?).to_lowercase());
                 let status = if !user.eq_ignore_ascii_case(&self.user.name) { NO_USER } else if share == "ipc$" || share == FOLDER.to_lowercase() { 0 } else { NO_SHARE };
+                if status == 0 && share != "ipc$" {
+                    record::login(&visitors(), &format!("opened the shared folder of {}", self.user.name));
+                }
                 let mut r = vec![0; 72];
                 put(&mut r, 0, &q[..4]);
                 put(&mut r, 4, &status.to_ne_bytes());
                 put(&mut r, 6, &MAY_WRITE.to_ne_bytes());
                 Some(r)
+            }
+            // The kernel looks at the password itself, and only says here that it was wrong.
+            LOGOUT => {
+                const BAD_PASSWORD: u32 = 2;
+                if u32_at(q, 48)? & BAD_PASSWORD != 0 { record::login(&visitors(), &format!("wrong password for the shared folder of {}", self.user.name)) }
+                None
             }
             RPC => self.rpc(q),
             // Kerberos tickets mean nothing here; saying so at once makes the client try a password.

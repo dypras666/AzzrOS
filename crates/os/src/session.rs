@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Who is at the computer: logging in, acting as somebody else, and managing accounts.
-use crate::homes;
+use crate::{homes, record};
 use accounts::{Error, Store, User};
 use desktop::app::Settings;
 use desktop::gate::{New, System};
@@ -12,15 +12,15 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 type R = Result<i32, String>;
 
 /// Tools that keep root's rights when somebody else starts them. Each decides for itself what its caller may do.
-const TRUSTED: [&str; 11] = ["sudo", "su", "passwd", "chkpwd", "poweroff", "reboot", "update", "kernel", "smb", "dpkg", "store"];
+const TRUSTED: [&str; 12] = ["sudo", "su", "passwd", "chkpwd", "poweroff", "reboot", "update", "kernel", "smb", "dpkg", "store", "log"];
 /// Those of them that have nothing to decide: anybody but an administrator uses them with their own rights only.
-const ADMIN: [&str; 2] = ["dpkg", "store"];
+const ADMIN: [&str; 3] = ["dpkg", "store", "log"];
 static CALLER: AtomicU32 = AtomicU32::new(0);
 pub fn caller() -> u32 { CALLER.load(Ordering::Relaxed) }
 /// Whether whoever started this tool may change the system.
@@ -94,6 +94,15 @@ fn run_shell(u: &User, args: &[String]) -> R { Err(format!("{}: {}", u.shell, Co
 fn slow<T>(r: Result<T, Error>) -> Result<T, Error> { if r.is_err() { std::thread::sleep(Duration::from_millis(1500)) } r }
 fn say(e: impl std::fmt::Display) -> String { e.to_string() }
 
+/// Whether this is the password of `name`. If not, that is written down as something `who` did, before the wait, which can be cut short.
+fn check(s: &Store, name: &str, password: &str, who: &str, tried: &str) -> Result<(), Error> {
+    let r = s.verify(name, password);
+    if r.is_err() { record::login(who, &format!("wrong password{tried}")) }
+    slow(r)
+}
+/// What was typed in as a name, if it is one. Anything else stays out of the log: it may be a password that went into the wrong field.
+fn known<'a>(s: &Store, name: &'a str) -> &'a str { if s.user(name).is_some() { name } else { "(unknown)" } }
+
 // ---- asking on a terminal --------------------------------------------------------------
 
 /// One line, read byte by byte so that whatever follows is left for the next program.
@@ -153,6 +162,7 @@ fn new_password(stdin: bool) -> Result<String, String> {
 /// The text login of a serial console. On a new computer it does what the wizard does on a screen.
 fn login() -> R {
     let s = Store::system();
+    let tty = fs::read_link("/proc/self/fd/0").unwrap_or_default().display().to_string();
     unsafe {
         let mut m: libc::termios = std::mem::zeroed();
         if libc::tcgetattr(0, &mut m) == 0 {
@@ -173,9 +183,9 @@ fn login() -> R {
         drop(making().map_err(say)?);
         let name = ask("login", "")?;
         if name.is_empty() { continue }
-        let r = secret("Password: ", false).and_then(|p| slow(s.verify(&name, &p)).map_err(say)).and_then(|_| s.user(&name).ok_or("no such user".into()));
+        let r = secret("Password: ", false).and_then(|p| check(&s, &name, &p, known(&s, &name), &format!(" on {tty}")).map_err(say)).and_then(|_| s.user(&name).ok_or("no such user".into()));
         match r {
-            Ok(u) => { if let Err(e) = homes::attach(&u) { println!("{}: {e}", u.home.display()) } become_user(&u).map_err(say)?; return run_shell(&u, &[]) }
+            Ok(u) => { if let Err(e) = homes::attach(&u) { println!("{}: {e}", u.home.display()) } record::login(&u.name, &format!("logged in on {tty}")); become_user(&u).map_err(say)?; return run_shell(&u, &[]) }
             Err(e) => println!("{e}"),
         }
     }
@@ -212,12 +222,15 @@ fn sudo(a: &[String]) -> R {
     let to = s.user(to).ok_or("no such user")?;
     if caller() != 0 {
         let me = s.by_uid(caller()).ok_or("no such user")?;
-        if !s.is_admin(&me.name) { return Err(say(Error::NotAllowed)) }
+        // Refusals do not say what was to be run: anybody could fill the log with that.
+        if !s.is_admin(&me.name) { record::login(&me.name, "not an administrator, refused: sudo"); return Err(say(Error::NotAllowed)) }
         let mut left = if stdin { 1 } else { 3 };
         loop {
             left -= 1;
-            match slow(s.verify(&me.name, &secret(&format!("Password of {}: ", me.name), stdin)?)) { Ok(()) => break, Err(e) if left == 0 => return Err(say(e)), Err(e) => eprintln!("sudo: {e}") }
+            match check(&s, &me.name, &secret(&format!("Password of {}: ", me.name), stdin)?, &me.name, " for sudo") { Ok(()) => break, Err(e) if left == 0 => return Err(say(e)), Err(e) => eprintln!("sudo: {e}") }
         }
+        // What is run, but not with what: that may contain a password.
+        record::login(&me.name, &format!("sudo {} as {}", cmd[0], to.name));
         std::env::set_var("SUDO_USER", &me.name);
     }
     let here = std::env::current_dir();
@@ -232,7 +245,11 @@ fn su(a: &[String]) -> R {
     let name = if a.first().is_some_and(|x| !x.starts_with('-')) { a.remove(0) } else { "root".into() };
     let u = s.user(&name).filter(|u| u.uid == 0 || u.uid >= accounts::FIRST_UID).ok_or("no such user")?;
     if u.uid == 0 && caller() != 0 { return Err("root has no password; use sudo -s".into()) }
-    if caller() != 0 { slow(s.verify(&name, &secret(&format!("Password of {name}: "), false)?)).map_err(say)? }
+    if caller() != 0 {
+        let who = record::who();
+        check(&s, &name, &secret(&format!("Password of {name}: "), false)?, &who, &format!(" for su to {name}")).map_err(say)?;
+        record::login(&who, &format!("su to {name}"));
+    }
     if u.uid != 0 { homes::attach(&u).map_err(say)? }
     become_user(&u).map_err(say)?;
     run_shell(&u, &a)
@@ -245,9 +262,10 @@ fn passwd(a: &[String]) -> R {
     let name = a.first().unwrap_or(&me);
     if caller() != 0 {
         if *name != me { return Err(say(Error::NotAllowed)) }
-        slow(s.verify(name, &secret("Current password: ", stdin)?)).map_err(say)?;
+        check(&s, name, &secret("Current password: ", stdin)?, name, " for changing it").map_err(say)?;
     }
     s.set_password(name, &new_password(stdin)?).map_err(say)?;
+    record::change(&format!("changed the password of {name}"));
     if !stdin { println!("The password of {name} has been changed.") }
     Ok(0)
 }
@@ -256,7 +274,8 @@ fn passwd(a: &[String]) -> R {
 fn chkpwd() -> R {
     let s = Store::system();
     let me = s.by_uid(caller()).ok_or("no such user")?;
-    slow(s.verify(&me.name, &line(&mut io::stdin())?)).map_err(say)?;
+    check(&s, &me.name, &line(&mut io::stdin())?, &me.name, " on the lock screen").map_err(say)?;
+    record::login(&me.name, "unlocked the screen");
     Ok(0)
 }
 
@@ -285,18 +304,27 @@ fn manage(tool: &str, a: &[String]) -> R {
         "useradd" => {
             accounts::check_name(&name).map_err(say)?;
             let u = s.add(&name, &full.unwrap_or_default(), &new_password(stdin)?, admin == Some(true), false).map_err(say)?;
+            record::change(&format!("added the account {name}{}", if admin == Some(true) { ", an administrator" } else { "" }));
             homes::attach(&u).map_err(say)?;
         }
         "userdel" => {
             let u = s.user(&name).filter(|u| u.uid >= accounts::FIRST_UID).ok_or(say(Error::NoUser))?;
             if fs::read_dir("/proc").map_err(say)?.flatten().any(|e| e.file_name().as_encoded_bytes()[0].is_ascii_digit() && e.metadata().is_ok_and(|m| m.uid() == u.uid)) { return Err(say(Error::InUse)) }
             s.remove(&name).map_err(say)?;
+            record::change(&format!("removed the account {name}{}", if wipe { " and its files" } else { "" }));
             homes::detach(&u, wipe).map_err(say)?;
         }
         _ => {
             if let Some(f) = full { s.set_full(&name, &f).map_err(say)? }
-            if let Some(on) = admin { s.set_admin(&name, on).map_err(say)? }
-            match auto { Some(true) => s.set_autologin(Some(&name)).map_err(say)?, Some(false) if s.autologin() == Some(name) => s.set_autologin(None).map_err(say)?, _ => {} }
+            if let Some(on) = admin {
+                s.set_admin(&name, on).map_err(say)?;
+                record::change(&format!("{name} is {} an administrator", if on { "now" } else { "no longer" }));
+            }
+            match auto {
+                Some(true) => { s.set_autologin(Some(&name)).map_err(say)?; record::change(&format!("{name} is logged in without a password when the computer starts")) }
+                Some(false) if s.autologin().as_ref() == Some(&name) => { s.set_autologin(None).map_err(say)?; record::change(&format!("{name} has to give the password when the computer starts")) }
+                _ => {}
+            }
         }
     }
     unsafe { libc::sync() };
@@ -353,6 +381,8 @@ fn create(n: &New) -> Result<(), Error> {
     let s = Store::system();
     accounts::check_host(&n.host)?;
     let u = s.add(&n.user, &n.full, &n.password, true, true)?;
+    record::change_by(&u.name, &format!("added the account {}, the first one", u.name));
+    PROVED.store(true, Ordering::Relaxed);
     s.set_host(&n.host)?;
     set_host_name(&n.host);
     s.set_defaults(&n.settings.serialize())?;
@@ -370,6 +400,9 @@ pub fn present() -> Option<User> { Store::system().user(fs::read_to_string(PRESE
 /// The desktop starts over: nobody is logged in any more.
 pub fn nobody_present() { let _ = fs::remove_file(PRESENT); }
 
+/// Whether whoever enters next has given a password. If not, the computer let them in by itself.
+static PROVED: AtomicBool = AtomicBool::new(false);
+
 pub struct Host;
 
 impl System for Host {
@@ -386,7 +419,12 @@ impl System for Host {
         Store::system().autologin()
     }
     fn check(&self, user: &str, password: &str) -> Result<(), Error> {
-        if unsafe { libc::geteuid() } == 0 { return slow(Store::system().verify(user, password)) }
+        if unsafe { libc::geteuid() } == 0 {
+            let s = Store::system();
+            let r = check(&s, user, password, known(&s, user), " on the screen");
+            PROVED.store(r.is_ok(), Ordering::Relaxed);
+            return r
+        }
         let mut p = Command::new("/bin/chkpwd").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
         if let Some(mut i) = p.stdin.take() { let _ = writeln!(i, "{}", password.replace('\n', "")); }
         let o = p.wait_with_output()?;
@@ -397,6 +435,7 @@ impl System for Host {
         let u = Store::system().user(user).ok_or(Error::NoUser)?;
         homes::attach(&u)?;
         fs::write(PRESENT, &u.name)?;
+        record::login(&u.name, if PROVED.load(Ordering::Relaxed) { "logged in on the screen" } else { "logged in on the screen without a password" });
         Ok(become_user(&u)?)
     }
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 //! The `dpkg` command, with the options people know from Debian.
+use crate::record;
 use deb::{archive::{walk, Kind}, info, System};
 use std::path::{Path, PathBuf};
 
@@ -71,14 +72,16 @@ pub fn main(a: &[String]) -> Result<i32, String> {
             if !any { let _ = std::fs::remove_file(&from); }
             match r {
                 Ok(c) => {
-                    match old { Some(o) => println!("{} {} replaced by {}", c.name(), o.version(), c.version()), None => println!("{} {} installed", c.name(), c.version()) }
+                    let what = match old { Some(o) => format!("{} {} replaced by {}", c.name(), o.version(), c.version()), None => format!("{} {} installed", c.name(), c.version()) };
+                    println!("{what}");
+                    record::change(&format!("program {what}{}", if any { ", not checked by the App Store" } else { "" }));
                     if scripts { println!("note: the scripts in this package were not run") }
                     if std::env::var_os("AMR_VOLATILE").is_some() { println!("note: there is no data partition, so it is gone after a restart") }
                 }
                 Err(e) => fail(f, e.to_string()),
             }
         },
-        "-r" | "--remove" | "-P" | "--purge" => for n in need()? { match s.remove(n, force) { Ok(()) => println!("{n} removed"), Err(e) => fail(n, e.to_string()) } },
+        "-r" | "--remove" | "-P" | "--purge" => for n in need()? { match s.remove(n, force) { Ok(()) => { println!("{n} removed"); record::change(&format!("program {n} removed")) } Err(e) => fail(n, e.to_string()) } },
         "-l" | "--list" => {
             let all = s.installed();
             let w = |f: &dyn Fn(&deb::Control) -> usize| all.iter().map(f).max().unwrap_or(0).max(8);

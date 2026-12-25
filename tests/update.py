@@ -256,6 +256,8 @@ def normal(vm):
     vm.wait("init: ready", 30, at)
     vm.login(at)
     vm.check("panic" not in vm.log[at:].lower() and "amros desktop" in vm.sh("ps")[1] and "/home/budi" in vm.sh("df")[1], "PID 1 starts over after a crash, without a kernel panic", vm.log[at:])
+    o = vm.sh("update history; log changes")[1]
+    vm.check("installed: system 0.1.1; by budi" in o and "UTC  budi  update installed: system 0.1.1" in o, "it is written down who installed it", o)
     c, o = vm.sh("update rollback")
     at = vm.reboot()
     t = time.time(); vm.wait("reboot: Restarting", 10, at); t = time.time() - t
@@ -361,6 +363,8 @@ def window(vm):
     main(6)  # resume
     vm.shot("4-installed")
     vm.check("after restart:  system 0.1.1" in vm.sh("update")[1] and Server.ranges.get(vm.name) == [0, 5 << 16], "resume from the window installs it", (Server.ranges.get(vm.name), vm.sh("cat /run/update/log")[1]))
+    o = vm.sh("update history; log changes")[1]
+    vm.check("installed: system 0.1.1; by budi" in o and "UTC  budi  update installed: system 0.1.1" in o, "it is written down whose window that was", o)
     at = vm.reboot()
     vm.up(at)
     time.sleep(1)

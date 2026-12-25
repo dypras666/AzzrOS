@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 pub const NAMES: &[&str] = &["sh", "ls", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "echo", "printf", "pwd", "grep", "head", "tail", "wc", "sort", "uniq", "find", "du", "df", "ps", "kill",
     "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "smb", "remote", "update", "kernel", "dpkg", "store", "reboot", "poweroff", "help",
-    "login", "id", "whoami", "passwd", "su", "sudo", "useradd", "userdel", "usermod", "chkpwd"];
+    "login", "log", "id", "whoami", "passwd", "su", "sudo", "useradd", "userdel", "usermod", "chkpwd"];
 
 type R = Result<i32, String>;
 /// Elsewhere these tools only ever work on a directory made for a test.
@@ -46,6 +46,8 @@ pub fn run(name: &str, a: &[String]) -> i32 {
         "dpkg" => { only_with_rights(crate::dpkg::changes(a)); with_images(crate::dpkg::changes(a), crate::dpkg::main(a)) }
         "store" if crate::store::changes(a) && !privileged() => Err(accounts::Error::NotAllowed.to_string()),
         "store" => { only_with_rights(crate::store::changes(a)); with_images(crate::store::changes(a), crate::store::main(a)) }
+        "log" if !privileged() => Err(accounts::Error::NotAllowed.to_string()),
+        "log" => crate::record::main(a),
         #[cfg(target_os = "linux")] "netd" => Ok(crate::net::run()),
         #[cfg(target_os = "linux")] "inputd" => desktop::linux::inputd().map(|_| 0).map_err(|e| e.to_string()),
         #[cfg(target_os = "linux")] "smbd" => Ok(crate::smbd::run()),

@@ -85,6 +85,13 @@ class VM:
         body = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", self.log[at:at + m.start()])
         return int(m[1]), body.split("\n", 1)[1].replace("\r", "") if "\n" in body else ""
 
+    def logged(self, what, *lines):
+        """Check that each of these ("who  what") is a line of the log; returns the log."""
+        o = self.sh("log -n 500")[1]
+        no = [l for l in lines if not re.search(rf"(?m)^\d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d UTC  {re.escape(l)}$", o)]
+        check(not no, what, f"missing: {no}\n{o}" if no else "")
+        return o
+
     def poweroff(self):
         """The shell is stopped along with everything else, so there is no marker to wait for."""
         self.ser.sendall(b"poweroff\r"); self.off()
@@ -224,11 +231,21 @@ def fresh(dir):
         c, o = vm.sh("ls /data/home/sari"); check("punya-sari" in o, "their files are on the data partition")
         c, o = vm.sh("su sari -c 'ping 10.0.2.2'"); check("answered" in o, "ping works without root")
 
+        c, o = vm.sh("su sari -c 'log; cat /data/log/logins'"); check("only administrators" in o and "denied" in o and "UTC" not in o, "an ordinary user cannot read the log", o.strip().replace("\n", " | "))
+        c, o = vm.sh("su budi -c 'log logins -n 1'"); check(c == 0 and o.count("UTC") == 1, "an administrator can", o.strip())
         vm.sh("usermod --autologin yes budi; userdel -r sari"); c, o = vm.sh("id sari; ls /home /data/home"); check("no such user" in o and "sari\n" not in o and "budi" in o, "an account and its files can be deleted", o.strip().replace("\n", " | "))
+        vm.logged("the log says who did all this", "budi  added the account budi, the first one", "budi  logged in on the screen", "budi  logged in on /dev/ttyAMA0", "budi  sudo sh as root", "budi  added the account sari",
+                  "sari  not an administrator, refused: sudo", "budi  budi is logged in without a password when the computer starts", "budi  removed the account sari and its files")
         vm.poweroff(); check(vm.p.returncode == 0, "power off from the shell")
 
         vm = VM(dir)
-        vm.wait(r"desktop: 1280x800 ready"); vm.login("budi", "rahasia", root=True)
+        vm.wait(r"desktop: 1280x800 ready")
+        # The password typed as a name, then a wrong password.
+        at = vm.answer(r"login: ", "rahasia", 40); at = vm.answer(r"Password: ", "rahasia", 10, at); vm.wait(r"wrong password", 10, at)
+        at = vm.answer(r"login: ", "budi", 10, at); at = vm.answer(r"Password: ", "salah1234", 10, at); vm.wait(r"wrong password\s+SigerOS on", 10, at)
+        vm.login("budi", "rahasia", root=True)
+        o = vm.logged("the log is there after a restart", "budi  added the account budi, the first one", "(unknown)  wrong password on /dev/ttyAMA0", "budi  wrong password on /dev/ttyAMA0", "budi  logged in on the screen without a password")
+        check("rahasia" not in o and "salah1234" not in o, "there is no password in it")
         c, o = vm.sh("cat /home/budi/pribadi.txt /etc/hostname"); check("rahasia-budi" in o and "sigeros" in o, "files and accounts survive a restart")
         c, o = vm.sh("ps | grep 'amros desktop'"); pid = re.search(r"(\d+) .*/amros desktop", o)[1]
         check("1000" in vm.sh(f"grep Uid /proc/{pid}/status")[1], "automatic login"); vm.shot("vm-8-automatic")
@@ -292,6 +309,7 @@ def session(dir):
         vm.key("down"); vm.type("kopi-susu\n"); time.sleep(2)
         c, o = vm.sh("ps | grep 'amros desktop'"); pid = re.search(r"(\d+) .*/amros desktop", o)[1]
         c, o = vm.sh(f"grep Uid /proc/{pid}/status"); check("1001" in o, "the other user can log in on the screen", o.strip())
+        vm.logged("the log says who was at the screen", "budi  logged in on the screen", "budi  wrong password on the lock screen", "budi  unlocked the screen", "sari  logged in on the screen")
         # Log out through the menu, and from the login screen power off.
         at = len(vm.log); vm.click(27, 12); time.sleep(0.3); vm.click(60, 160); vm.shot("vm-7-logout"); vm.key("ret")
         vm.wait(r"desktop: 1280x800 ready", 15, at); check(True, "log out leads back to the login screen")
@@ -326,6 +344,9 @@ def sharing(dir):
         check(len(set(key.values())) == 2 and all(len(k) == 8 for k in key.values()), "the folder and the screen get a password each")
         a.sh("echo halo > /home/budi/Publik/halo.txt; echo rahasia > /home/budi/pribadi.txt")
 
+        # Somebody guesses at the password of the screen.
+        with socket.create_connection(("127.0.0.1", screen), 10) as s:
+            s.recv(12); s.sendall(b"RFB 003.008\n"); s.recv(2); s.sendall(b"\x02"); s.recv(16); s.sendall(bytes(16)); check(s.recv(4) == b"\0\0\0\1", "a wrong password does not show the screen")
         there = f"/net/budi/10.0.2.2:{files}/Publik"
         b.type(f"10.0.2.2:{files}\tbudi\tsalah1234\n"); time.sleep(2); b.shot("net-2-wrong")
         c, o = b.sh(f"echo salah1234 | su budi -c 'smb list 10.0.2.2:{files} -u budi'"); check(c == 10, "a wrong password is refused", o.strip())
@@ -347,6 +368,7 @@ def sharing(dir):
 
         at = len(b.log); b.click(27, 12); time.sleep(0.3); b.click(60, 160); b.key("ret"); b.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(2.5)
         c, o = b.sh("grep /net/ /proc/mounts; ls /net; cat /run/session"); check(" cifs " not in o and "No such file" in o, "logging out closes the network folders")
+        a.logged("the log says who came over the network", "10.0.2.2  wrong password for the shared screen of budi", "10.0.2.2  watches the shared screen of budi", "10.0.2.2  wrong password for the shared folder of budi", "10.0.2.2  opened the shared folder of budi")
         for vm in (a, b):
             vm.poweroff(); check(vm.p.returncode == 0, "power off")
     finally:
@@ -465,6 +487,7 @@ def packages(dir):
         at = len(vm.log); vm.ser.sendall(b"reboot\r"); vm.wait(r"SigerOS on", 40, at); vm.login("budi", "rahasia", root=True)
         check(all(n in vm.sh("dpkg -l; ls /usr/share/applications")[1] for n in ("besar", "contoh.desktop")), "programs are there after a restart"); usable("after a restart")
         c, o = vm.sh("su sari -c 'store source'"); check("10.0.2.2:9" in o, "the chosen server too", o.strip())
+        vm.logged("the log says who installed what", "sari  not an administrator, refused: sudo", "budi  wrong password for sudo", "budi  sudo dpkg as root", "budi  program besar 1 installed, not checked by the App Store", "budi  App Store server: http://10.0.2.2:9")
         c, o = vm.sh("dpkg -r besar contoh; dpkg -l; ls /data/packages /run/packages /usr/lib"); check("besar removed" in o and "besar.d" not in o and "contoh.deb" not in o, "removed without a trace", o.strip().replace("\n", " | "))
         vm.poweroff(); check(vm.p.returncode == 0, "power off")
     finally:

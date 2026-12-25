@@ -4,7 +4,7 @@
 //! The App Store's side of the system. The store's server offers a package repository in the format of Debian, signed
 //! with a key of its own. Programs are installed only when that signed list names exactly their contents, whether they
 //! are downloaded here or come as a file (see `dpkg`). The program with the window is a package like any other.
-use crate::{dpkg, http};
+use crate::{dpkg, http, record};
 use deb::{version, Control, Problem, System};
 use kpkg::sha2::{Digest, Sha256};
 use kpkg::{hex, pgp, repo};
@@ -150,8 +150,10 @@ impl Store {
         let sum = self.copy(&mut r.body.take(e.size + 1), &to, &mut |n| say("download", name, n * 100 / e.size.max(1)))?;
         if sum != e.sha256 { let _ = fs::remove_file(&to); return Err("contents do not match the signed list".into()) }
         say("install", name, 0);
+        let old = self.sys.find(name);
         let r = self.sys.install(&to, false).map_err(|e| e.to_string());
         let _ = fs::remove_file(&to);
+        if let Ok(c) = &r { record::change(&match old { Some(o) => format!("program {name} {} replaced by {}", o.version(), c.version()), None => format!("program {name} {} installed", c.version()) }) }
         r
     }
 }
@@ -215,9 +217,10 @@ pub fn main(a: &[String]) -> Result<i32, String> {
             None => println!("{}", s.server),
             Some(to) => {
                 let both = [s.at(KEPT).join("source"), s.at(CHOSEN)];
-                if to == "default" { for p in both { let _ = fs::remove_file(p); } return Ok(0) }
+                if to == "default" { for p in both { let _ = fs::remove_file(p); } record::change("App Store server: the usual one"); return Ok(0) }
                 if !to.starts_with("http://") || to.contains(char::is_whitespace) { return Err("the address has to start with http:// (contents are checked by signature)".into()) }
                 for p in both { put(&p, format!("{to}\n").as_bytes())? }
+                record::change(&format!("App Store server: {to}"));
             }
         },
         _ => return Err(USAGE.into()),

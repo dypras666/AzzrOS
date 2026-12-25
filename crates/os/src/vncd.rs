@@ -3,15 +3,16 @@
 
 //! Shows the screen of the user who is logged in, if they want that, to VNC viewers.
 //! This part runs as root to get at the input system; the part that talks to the network runs as the user.
-use crate::session;
+use crate::{record, session};
 use accounts::User;
 use desktop::mirror::Mirror;
 use desktop::sharing::{Sharing, PICTURE, SCREEN_STATUS};
 use net::vncd::{serve, Seat};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::net::TcpListener;
+use std::net::{IpAddr, Ipv6Addr, TcpListener};
 use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixDatagram;
 use std::sync::atomic::{AtomicU32, Ordering::*};
 use std::time::Duration;
 
@@ -58,10 +59,17 @@ impl Hands {
     }
 }
 
-struct Room { mirror: Mirror, hands: Hands, viewers: AtomicU32 }
+struct Room { mirror: Mirror, hands: Hands, viewers: AtomicU32, tell: UnixDatagram }
 impl Seat for Room {
     fn version(&self) -> u32 { self.mirror.version() }
     fn picture(&self, out: &mut Vec<u32>) -> (usize, usize) { self.mirror.read(out) }
+    // Only root can write to the log, so the other part does it. All it is told is an address, and whether the password was right.
+    fn tried(&self, from: IpAddr, right: bool) {
+        let a = match from { IpAddr::V4(a) => a.to_ipv6_mapped(), IpAddr::V6(a) => a };
+        let mut m = [right as u8; 17];
+        m[1..].copy_from_slice(&a.octets());
+        let _ = self.tell.send(&m);
+    }
     fn viewer(&self, came: bool) {
         let n = if came { self.viewers.fetch_add(1, AcqRel) + 1 } else { self.viewers.fetch_sub(1, AcqRel) - 1 };
         self.mirror.set_viewers(n);
@@ -82,15 +90,26 @@ impl Seat for Room {
 }
 
 fn report(s: &str) { let _ = fs::write(SCREEN_STATUS, s); }
+/// Writes down who has tried to watch the screen since the last time.
+fn write_down(heard: &UnixDatagram, whose: &str) {
+    let mut m = [0u8; 17];
+    // The other part belongs to the user. It must not be able to keep this one busy.
+    for _ in 0..20 {
+        if !heard.recv(&mut m).is_ok_and(|n| n == m.len()) { break }
+        let from = Ipv6Addr::from(<[u8; 16]>::try_from(&m[1..]).unwrap_or_default()).to_canonical().to_string();
+        record::login(&from, &format!("{} the shared screen of {whose}", if m[0] == 1 { "watches" } else { "wrong password for" }));
+    }
+}
 fn wish() -> Option<(User, String)> { session::present().map(|u| { let s = Sharing::of(&u.home); (u, s) }).filter(|(_, s)| s.screen).map(|(u, s)| (u, s.screen_password)) }
 
 pub fn run() -> i32 {
-    let mut child: Option<(i32, (User, String))> = None;
+    let mut child: Option<(i32, UnixDatagram, (User, String))> = None;
     let mut last_problem = String::new();
     report("off");
     loop {
         let want = wish();
-        if let Some((pid, had)) = &child {
+        if let Some((pid, heard, had)) = &child {
+            write_down(heard, &had.0.name);
             let ended = unsafe { libc::waitpid(*pid, std::ptr::null_mut(), libc::WNOHANG) } == *pid;
             if ended || want.as_ref() != Some(had) {
                 if !ended { unsafe { libc::kill(*pid, libc::SIGKILL); libc::waitpid(*pid, std::ptr::null_mut(), 0); } }
@@ -101,7 +120,7 @@ pub fn run() -> i32 {
         }
         if let (Some(w), None) = (want, &child) {
             match start(&w) {
-                Ok(pid) => { eprintln!("vncd: sharing the screen of {}", w.0.name); report("on"); last_problem.clear(); child = Some((pid, w)) }
+                Ok((pid, heard)) => { eprintln!("vncd: sharing the screen of {}", w.0.name); report("on"); last_problem.clear(); child = Some((pid, heard, w)) }
                 Err(e) => { let e = e.to_string(); report(&format!("error {e}")); if e != last_problem { eprintln!("vncd: {e}"); last_problem = e } }
             }
         }
@@ -109,14 +128,19 @@ pub fn run() -> i32 {
     }
 }
 
-fn start((user, password): &(User, String)) -> io::Result<i32> {
+fn start((user, password): &(User, String)) -> io::Result<(i32, UnixDatagram)> {
     // On both kinds of addresses, if there are both.
     let door = TcpListener::bind(("::", PORT)).or_else(|_| TcpListener::bind(("0.0.0.0", PORT)))?;
-    let room = Room { hands: Hands::new()?, mirror: Mirror::create(PICTURE, user.uid)?, viewers: AtomicU32::new(0) };
+    let (heard, tell) = UnixDatagram::pair()?;
+    // Neither side waits for the other.
+    heard.set_nonblocking(true)?;
+    tell.set_nonblocking(true)?;
+    let room = Room { hands: Hands::new()?, mirror: Mirror::create(PICTURE, user.uid)?, viewers: AtomicU32::new(0), tell };
     // This program has a single thread, so the copy may go on like any other program.
     let pid = unsafe { libc::fork() };
     if pid < 0 { return Err(io::Error::last_os_error()) }
-    if pid > 0 { return Ok(pid) }
+    if pid > 0 { return Ok((pid, heard)) }
+    drop(heard);
     unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) };
     if let Err(e) = session::become_user(user) { eprintln!("vncd: {e}"); std::process::exit(1) }
     // Changing the user undoes the first one.

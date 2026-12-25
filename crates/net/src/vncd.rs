@@ -9,7 +9,7 @@ use miniz_oxide::deflate::core::{create_comp_flags_from_zip_params, CompressorOx
 use miniz_oxide::deflate::stream::deflate;
 use miniz_oxide::MZFlush;
 use std::io::{self, Read, Write};
-use std::net::TcpStream;
+use std::net::{IpAddr, TcpStream};
 use std::os::fd::AsRawFd;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -19,6 +19,8 @@ pub trait Seat: Sync {
     /// Goes up whenever the picture changes.
     fn version(&self) -> u32;
     fn picture(&self, out: &mut Vec<u32>) -> (usize, usize);
+    /// Called when somebody at this address has given the right password, or a wrong one.
+    fn tried(&self, _from: IpAddr, _right: bool) {}
     /// Called when a viewer has signed in, and when it leaves.
     fn viewer(&self, came: bool);
     /// An evdev key code.
@@ -168,12 +170,14 @@ pub fn serve(mut s: TcpStream, seat: &dyn Seat, password: &str) -> io::Result<()
         s.write_all(&[1, 2])?;
         if take::<1>(&mut s)? != [2] { return Err(bad("the viewer did not choose the password")) }
     }
+    let from = s.peer_addr()?.ip().to_canonical();
     let challenge: [u8; 16] = crate::random();
     s.write_all(&challenge)?;
     let answer = take::<16>(&mut s)?;
     let right = {
         let _turn = GATE.lock().unwrap_or_else(|e| e.into_inner());
         let ok = !password.is_empty() && answer.iter().zip(vnc_answer(password, &challenge)).fold(0, |a, (x, y)| a | (x ^ y)) == 0;
+        seat.tried(from, ok);
         if !ok { std::thread::sleep(Duration::from_millis(1500)) }
         ok
     };

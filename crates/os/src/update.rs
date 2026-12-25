@@ -10,7 +10,7 @@
 //!
 //! What was asked for is written to a job file first and removed last, so work that was cut short can be resumed.
 #[cfg(target_os = "linux")] use crate::session::may_administer;
-use crate::{fetch, http, kernel};
+use crate::{fetch, http, kernel, record};
 use bootstate::{plain, Kernel, Mark, Slot, Sum, System};
 use desktop::app::{civil, human, now_secs, write_atomic};
 use kpkg::drivers::{norm, Cpio};
@@ -131,6 +131,11 @@ pub fn at_boot() {
     }
 }
 
+/// Something that a person did. It is in the log too, where it lasts longer.
+fn note_by(dir: &Path, what: &str) {
+    record::change(&format!("update {what}"));
+    note(dir, &format!("{what}; by {}", record::who()));
+}
 /// A line in the history, which keeps the last two hundred.
 fn note(dir: &Path, what: &str) {
     let f = dir.join("history");
@@ -343,7 +348,7 @@ fn install(dir: &Path, h: &Host, job: &[Item], out: &Out) -> Result<Slot, String
     let s = [Some(new.clone()), previous];
     // From here on the new version is used; everything it needs is on the disk.
     save(dir, &s)?;
-    note(dir, &format!("installed: {}", describe(&new)));
+    note_by(dir, &format!("installed: {}", describe(&new)));
     let _ = fs::remove_file(dir.join("job"));
     sweep(dir, &s, &[]);
     unsafe { libc::sync() };
@@ -360,7 +365,7 @@ fn rollback(dir: &Path) -> Result<String, String> {
     let to = match &s[0] { Some(a) if a.mark == Mark::Bad => None, _ => known(&s[1]) };
     let what = to.as_ref().map_or("built-in version".into(), describe);
     save(dir, &[to, None])?;
-    note(dir, &format!("went back by hand: {what}"));
+    note_by(dir, &format!("went back by hand: {what}"));
     Ok(what)
 }
 
@@ -427,6 +432,8 @@ fn detach(args: &[String]) -> Result<(), String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut c = Command::new(me);
     c.args(["update", "worker"]).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // It is started by root, so it has to be told on whose behalf.
+    c.env("SUDO_USER", record::who());
     unsafe { c.pre_exec(|| { libc::setsid(); Ok(()) }) };
     c.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
@@ -456,11 +463,12 @@ pub fn main(a: &[String]) -> Result<i32, String> {
         "history" => println!("{}", text(dir.join("history"))),
         "source" => match w.get(1) {
             None => println!("{}", source(&dir).unwrap_or_else(|| "none".into())),
-            Some(&"-") => { writable()?; let _ = fs::remove_file(dir.join("source")); }
+            Some(&"-") => { writable()?; let _ = fs::remove_file(dir.join("source")); record::change("update server: the usual one"); }
             Some(s) => {
                 writable()?;
                 if !s.starts_with("http://") || s.contains(char::is_whitespace) { return Err("the address has to start with http:// (contents are checked by signature)".into()) }
-                at(&dir, fs::create_dir_all(&dir).and_then(|_| write_atomic(&dir.join("source"), s.trim_end_matches('/').as_bytes())))?
+                at(&dir, fs::create_dir_all(&dir).and_then(|_| write_atomic(&dir.join("source"), s.trim_end_matches('/').as_bytes())))?;
+                record::change(&format!("update server: {s}"));
             }
         },
         "check" => {
@@ -501,7 +509,7 @@ pub fn main(a: &[String]) -> Result<i32, String> {
         "pause" => match pid(&run).filter(|_| busy(&dir)) { Some(p) => { unsafe { libc::kill(p, libc::SIGTERM); } } None => return Err("no update is running in the background".into()) },
         "cancel" => { writable()?; let _lock = lock(&dir)?; let _ = fs::remove_file(dir.join("job")); sweep(&dir, &slots(&dir), &[]); println!("the unfinished update has been removed") }
         "rollback" => { writable()?; let _lock = lock(&dir)?; println!("after a restart: {}", rollback(&dir)?) }
-        "reset" => { writable()?; let _lock = lock(&dir)?; save(&dir, &[None, None])?; note(&dir, "went back by hand: built-in version"); println!("after a restart: built-in version") }
+        "reset" => { writable()?; let _lock = lock(&dir)?; save(&dir, &[None, None])?; note_by(&dir, "went back by hand: built-in version"); println!("after a restart: built-in version") }
         _ => return Err(USAGE.into()),
     }
     Ok(0)
