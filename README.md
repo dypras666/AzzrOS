@@ -2,6 +2,13 @@
 
 A small desktop operating system for ARM64 computers. The kernel is Armbian's; everything above it is written in Rust.
 
+> [!WARNING]
+> **AzzrOS is alpha software and is not ready for production.** Do not use it for daily work, on a server, or with files you have no copy of.
+>
+> - It has only run in QEMU virtual machines, never on a real ARM board.
+> - It has had no independent security review, and the disk is not encrypted.
+> - There are no releases yet. Anything can still change, including how files and settings are stored.
+
 | Part | What it is | Where |
 |---|---|---|
 | Boot program | UEFI, unpacks the kernel, falls back if an update fails | `crates/loader`, `crates/bootstate` |
