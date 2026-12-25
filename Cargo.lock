@@ -1600,6 +1600,7 @@ dependencies = [
  "hmac 0.13.0",
  "ironrdp-blocking",
  "ironrdp-connector",
+ "ironrdp-core",
  "ironrdp-graphics",
  "ironrdp-input",
  "ironrdp-pdu",

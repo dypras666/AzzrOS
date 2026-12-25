@@ -1,5 +1,5 @@
 //! Screen output through DRM/KMS (or a plain framebuffer) and input through evdev.
-use crate::{app::*, gate::System, gfx::*, wm::Desktop};
+use crate::{app::*, gate::System, gfx::*, keys::{PLAIN, SHIFT}, wm::Desktop};
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
@@ -276,9 +276,6 @@ fn receive(from: &UnixDatagram) -> Option<File> {
         (!h.is_null() && (*h).cmsg_type == libc::SCM_RIGHTS).then(|| File::from_raw_fd(libc::CMSG_DATA(h).cast::<i32>().read_unaligned()))
     })
 }
-
-const PLAIN: &[u8; 58] = b"\0\x001234567890-=\0\0qwertyuiop[]\0\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ";
-const SHIFT: &[u8; 58] = b"\0\0!@#$%^&*()_+\0\0QWERTYUIOP{}\0\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
 
 pub fn keymap(code: u16, shift: bool, caps: bool, num: bool) -> Option<Key> {
     Some(match code {

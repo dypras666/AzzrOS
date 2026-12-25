@@ -1,8 +1,12 @@
 //! Talking to other computers: Windows file sharing, and seeing and steering a screen from afar.
+pub mod keys;
 pub mod ntlm;
+pub mod rdp;
+pub mod remote;
 pub mod resolve;
 pub mod rpc;
 pub mod smb;
+pub mod vnc;
 
 /// Text the way Windows writes it.
 pub fn utf16(s: &str) -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() }
