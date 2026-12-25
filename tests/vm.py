@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot build/amrbianos-test.img in QEMU and use it: wizard, accounts, serial shell, mouse, keyboard, disk, network.
+"""Boot build/amrbianos-test.img in QEMU and use it: wizard, accounts, serial shell, mouse, keyboard, disk, network, sharing.
 That image is the normal one plus a serial console:
   ./build.sh vm "loglevel=4 console=tty0 console=ttyAMA0 panic=10" && mv build/amrbianos-vm.img build/amrbianos-test.img
 Pictures go to the directory given as the first argument. With "kernel" as the second argument it tests
@@ -8,6 +8,7 @@ import json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threadin
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="amr-shots-")
+os.makedirs(OUT, exist_ok=True)
 W, H = 1280, 800
 FW = next(p for p in ("/opt/homebrew/share/qemu/edk2-aarch64-code.fd", "/usr/local/share/qemu/edk2-aarch64-code.fd", "/usr/share/AAVMF/AAVMF_CODE.fd") if os.path.exists(p))
 MAC = sys.platform == "darwin"
@@ -28,14 +29,15 @@ def connect(path):
 
 
 class VM:
-    def __init__(self, dir):
+    def __init__(self, dir, forward=""):
+        """`forward` opens ports of this computer that lead into the machine, in the words of QEMU's -nic."""
         self.dir = dir
         for n in ("ser", "qmp", "vnc"):
             if os.path.exists(f"{dir}/{n}"):
                 os.unlink(f"{dir}/{n}")
         self.t0 = time.time()
         self.p = subprocess.Popen(["qemu-system-aarch64", "-M", "virt", "-accel", "hvf" if MAC else "tcg", "-cpu", "host" if MAC else "max", "-smp", "2", "-m", "512",
-            "-bios", FW, "-drive", f"file={dir}/disk.img,format=raw,if=virtio", "-nic", "user,model=virtio-net-pci", "-device", f"virtio-gpu-pci,xres={W},yres={H}",
+            "-bios", FW, "-drive", f"file={dir}/disk.img,format=raw,if=virtio", "-nic", "user,model=virtio-net-pci" + forward, "-device", f"virtio-gpu-pci,xres={W},yres={H}",
             "-device", "qemu-xhci", "-device", "usb-kbd,id=kbd1", "-device", "usb-tablet", "-display", "none", "-vnc", f"unix:{self.dir}/vnc",
             "-serial", f"unix:{self.dir}/ser,server=on,wait=off", "-qmp", f"unix:{self.dir}/qmp,server=on,wait=off"])
         self.ser, q = connect(f"{self.dir}/ser"), connect(f"{self.dir}/qmp")
@@ -104,9 +106,9 @@ class VM:
         time.sleep(0.02)
 
     def type(self, s):
-        names = {" ": "spc", "\n": "ret", ".": "dot", "-": "minus", "/": "slash"}
+        names = {" ": "spc", "\n": "ret", "\t": "tab", ".": "dot", "-": "minus", "/": "slash"}
         for c in s:
-            self.key(*(["shift", c.lower()] if c.isupper() else [names.get(c, c)]))
+            self.key(*(["shift", "semicolon" if c == ":" else c.lower()] if c.isupper() or c == ":" else [names.get(c, c)]))
 
     def resize(self, w, h):
         """Ask for another screen size, as a window that is being resized does."""
@@ -236,7 +238,7 @@ def session(dir):
         check("1000" in vm.sh(f"grep Uid /proc/{pid}/status")[1], "logging in on the screen")
 
         # Terminal from the dock (second icon), typed at with the virtual keyboard.
-        dock = lambda i: (W // 2 - 169 + i * 58 + 25, H - 45)
+        dock = lambda i: (W // 2 - 198 + i * 58 + 25, H - 45)
         vm.click(*dock(1)); time.sleep(0.8)
         vm.type("ls -l /\n"); time.sleep(0.4); vm.type("id\n")
         vm.type("touch Dokumen/dari-terminal.txt\n"); time.sleep(0.5)
@@ -252,7 +254,7 @@ def session(dir):
         vm.type("rahasia\n"); time.sleep(1.5); vm.type("touch terbuka\n"); time.sleep(0.5)
         c, o = vm.sh("ls /home/budi"); check("bocor" not in o and "terbuka" in o, "the lock holds, and opens with the password")
         # The settings window is at 336,132 here. Kernel page: look for a newer one, which needs root's help. Language page: English.
-        vm.click(*dock(5)); time.sleep(0.8); vm.click(396, 400); time.sleep(0.6); vm.shot("vm-4-users")
+        vm.click(*dock(6)); time.sleep(0.8); vm.click(396, 400); time.sleep(0.6); vm.shot("vm-4-users")
         vm.click(396, 366); time.sleep(1.5); vm.shot("vm-4-kernel")
         vm.click(396, 332); time.sleep(0.5); vm.shot("vm-4-language")
         vm.key("meta_l", "spc"); time.sleep(0.4); vm.type("dari"); vm.shot("vm-5-launcher"); vm.key("esc")
@@ -277,6 +279,57 @@ def session(dir):
         vm.off(); check(vm.p.returncode == 0, "power off from the login screen")
     finally:
         vm.p.kill()
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def sharing(dir):
+    """Two computers: one shares its folder and its screen, the other opens both. Each sees the other as 10.0.2.2."""
+    files, screen = free_port(), free_port()
+    os.mkdir(f"{dir}/b"); shutil.copy(f"{dir}/disk.img", f"{dir}/b/disk.img"); os.truncate(f"{dir}/b/disk.img", 1 << 30)
+    a, b = VM(dir, f",hostfwd=tcp:127.0.0.1:{files}-:445,hostfwd=tcp:127.0.0.1:{screen}-:5900"), VM(f"{dir}/b")
+    network = (W // 2 - 198 + 5 * 58 + 25, H - 45)
+    try:
+        for vm in (a, b):
+            vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+            c, o = vm.sh("ps | grep 'amros desktop'"); at = len(vm.log); vm.sh("kill " + re.search(r"(\d+) .*/amros desktop", o)[1])
+            vm.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(1); vm.type("rahasia\n"); time.sleep(2)
+            vm.wait(r"net: \w+ has 10\.0\.2\.15"); vm.click(*network); time.sleep(0.8)
+        # The page Share, and its switches from the bottom up, because a card grows when it is switched on.
+        a.click(356, 203); time.sleep(0.4); a.click(864, 319); time.sleep(0.4); a.click(864, 221)
+        a.wait(r"smbd: sharing /home/budi/Publik", 15); a.wait(r"vncd: sharing the screen of budi", 15); a.shot("net-1-share")
+        o = a.sh("cat /home/budi/.config/sharing.conf")[1]; key = dict(re.findall(r"(\w+)_password=(\w+)", o))
+        check(len(set(key.values())) == 2 and all(len(k) == 8 for k in key.values()), "the folder and the screen get a password each")
+        a.sh("echo halo > /home/budi/Publik/halo.txt; echo rahasia > /home/budi/pribadi.txt")
+
+        there = f"/net/budi/10.0.2.2:{files}/Publik"
+        b.type(f"10.0.2.2:{files}\tbudi\tsalah1234\n"); time.sleep(2); b.shot("net-2-wrong")
+        c, o = b.sh(f"echo salah1234 | su budi -c 'smb list 10.0.2.2:{files} -u budi'"); check(c == 10, "a wrong password is refused", o.strip())
+        b.key("meta_l", "backspace"); b.type(key["files"] + "\n"); time.sleep(2); b.shot("net-3-shares")
+        b.click(600, 443); time.sleep(2.5); b.shot("net-4-files")
+        c, o = b.sh(f"su budi -c 'cat {there}/halo.txt; cp /bin/amros {there}/besar; cp {there}/besar /tmp/kembali'; ls {there}"); check("halo" in o and "besar" in o and "pribadi" not in o, "the shared folder opens, and only that one")
+        size = lambda vm, p: re.search(r" (\d{6,}) ", vm.sh(f"ls -l {p}")[1])[1]
+        check(size(b, "/bin | grep amros") == size(b, "/tmp | grep kembali") == size(a, "/home/budi/Publik | grep besar"), "a large file goes there and back")
+        b.sh("echo kopi-susu | useradd -P -c Sari sari"); c, o = b.sh(f"su sari -c 'cat {there}/halo.txt; smb umount {there}'"); check("denied" in o and "not a network folder" in o, "it is closed to other users")
+
+        b.click(*network); time.sleep(0.8); b.key("meta_l", "backspace"); b.key("tab"); b.key("meta_l", "backspace"); b.type(f"10.0.2.2:{screen}")
+        b.key("tab"); b.key("meta_l", "backspace"); b.key("tab"); b.key("meta_l", "backspace"); b.type(key["screen"]); b.click(784, 335)
+        a.wait(r"vncd: 1 watching", 10); time.sleep(1.5); b.shot("net-5-screen")
+        a.key("meta_l", "w"); time.sleep(0.4); b.click(580, 672); time.sleep(1); b.type("touch Dari-jauh\n"); time.sleep(1); b.shot("net-6-used")
+        check("Dari-jauh" in a.sh("ls /home/budi")[1], "mouse and keyboard work on the other screen")
+        a.sh("echo screen=0 > /home/budi/.config/sharing.conf"); time.sleep(3); b.shot("net-7-ended")
+        o = a.sh("cat /run/sharing-screen /run/sharing-files; ls /run")[1]; check(o.startswith("offoff") and not re.search(r"(?<!-)\bscreen\b", o), "switching it off ends the connection")
+
+        at = len(b.log); b.click(27, 12); time.sleep(0.3); b.click(60, 160); b.key("ret"); b.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(2.5)
+        c, o = b.sh("grep /net/ /proc/mounts; ls /net; cat /run/session"); check(" cifs " not in o and "No such file" in o, "logging out closes the network folders")
+        for vm in (a, b):
+            vm.poweroff(); check(vm.p.returncode == 0, "power off")
+    finally:
+        a.p.kill(); b.p.kill()
 
 
 def upgrade(dir):
@@ -389,6 +442,6 @@ def scenario(f):
     return run, None
 
 
-together(*map(scenario, (kernel_updates,) if "kernel" in sys.argv[2:] else (fresh, session, upgrade)))
+together(*map(scenario, (kernel_updates,) if "kernel" in sys.argv[2:] else (fresh, session, sharing, upgrade)))
 print("pictures in", OUT)
 sys.exit(failed)

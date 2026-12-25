@@ -1,5 +1,5 @@
 //! Screen output through DRM/KMS (or a plain framebuffer) and input through evdev.
-use crate::{app::*, gate::System, gfx::*, icons, keys::{PLAIN, SHIFT}, wm::Desktop};
+use crate::{app::*, gate::System, gfx::*, icons, keys::{PLAIN, SHIFT}, mirror::Mirror, sharing::PICTURE, wm::Desktop};
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
@@ -303,6 +303,7 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
     let (mut caps, mut num) = (false, true);
     let mut last_frame = Instant::now();
     let mut last_size = Instant::now();
+    let (mut mirror, mut watched) = (None::<Mirror>, false);
     loop {
         if last_size.elapsed() > Duration::from_millis(500) {
             last_size = Instant::now();
@@ -313,6 +314,8 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
                 d.resize(screen.w, screen.h);
                 eprintln!("desktop: {}x{} resized", screen.w, screen.h);
             }
+            // Only for the user who chose to share the screen: the login screen, which runs as root, is not shown to anybody.
+            if unsafe { libc::geteuid() } != 0 && !mirror.as_ref().is_some_and(|m| m.is_current(PICTURE)) { mirror = Mirror::open(PICTURE).ok(); watched = false }
         }
         while let Some(f) = receive(&input) { devs.push(Device::new(f)) }
         let wins = d.fds();
@@ -349,22 +352,30 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
                             d.set_mods(m);
                             if code == 58 && e.value == 1 { caps = !caps }
                             if code == 69 && e.value == 1 { num = !num }
-                            if e.value > 0 { if let Some(k) = keymap(code, m.shift, caps, num) { d.key(k) } }
+                            if !d.raw_key(code, e.value > 0) && e.value > 0 { if let Some(k) = keymap(code, m.shift, caps, num) { d.key(k) } }
                         }
                         _ => {}
                     }
                 }
             }
         }
-        for i in gone.into_iter().rev() { devs.remove(i); held.clear() }
+        for i in gone.into_iter().rev() { devs.remove(i); for k in held.drain() { d.raw_key(k, false); } }
         for (w, p) in wins.iter().zip(&fds[fds.len() - wins.len()..]) { if p.revents != 0 { d.readable(w.0) } }
         d.tick();
 
+        let viewers = mirror.as_ref().map_or(0, |m| m.viewers());
+        if (viewers > 0) != watched {
+            watched = viewers > 0;
+            if let Some(m) = &mirror { if watched { d.toast(tr("Layar ini sedang dilihat dari komputer lain.")); m.publish(&d.frame, d.frame.bounds()) } else { m.forget() } }
+        }
         let at = (mx as i32, my as i32);
         let whole = |p: (i32, i32)| rect(p.0 - 1, p.1 - 1, cur.w, cur.h);
         if d.busy() && last_frame.elapsed() >= Duration::from_millis(14) {
             last_frame = Instant::now();
-            if let Some(r) = d.render() { screen.show(&d.frame, r, &cur, (at.0 - 1, at.1 - 1)) }
+            if let Some(r) = d.render() {
+                screen.show(&d.frame, r, &cur, (at.0 - 1, at.1 - 1));
+                if let Some(m) = mirror.as_ref().filter(|_| watched) { m.publish(&d.frame, r) }
+            }
         }
         if at != shown || t0.elapsed() < Duration::from_secs(1) {
             for r in [whole(shown), whole(at)] { screen.show(&d.frame, r, &cur, (at.0 - 1, at.1 - 1)) }

@@ -21,6 +21,7 @@ pub trait Seat: Sync {
     /// An evdev key code.
     fn key(&self, code: u16, down: bool);
     /// Bit 0 is the left button, bit 1 the middle one, bit 2 the right one.
+    /// `usize::MAX` leaves the pointer where it is.
     fn pointer(&self, x: usize, y: usize, buttons: u8);
     fn wheel(&self, up: bool);
     /// False ends every connection.
@@ -256,6 +257,8 @@ impl Viewer<'_> {
 
     fn key(&mut self, symbol: u32, down: bool) {
         let Some((code, shift)) = keys::code(symbol) else { return };
+        // The viewer has applied these already.
+        if matches!(code, keys::CAPS_LOCK | keys::NUM_LOCK) { return }
         for (i, k) in [keys::LEFT_SHIFT, 54].into_iter().enumerate() { if code == k { self.shift[i] = down } }
         if !down {
             if let Some(i) = self.down.iter().position(|k| *k == code) { self.down.remove(i); self.seat.key(code, false) }

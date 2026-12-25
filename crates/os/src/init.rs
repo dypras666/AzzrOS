@@ -63,6 +63,7 @@ pub fn run() -> ! {
     if !cmdline.split_whitespace().any(|w| w == "amr.nodesktop") { add(&["desktop"], None) }
     add(&["netd"], None);
     add(&["smbd"], None);
+    add(&["vncd"], None);
     // A shell on a serial port, for boards without a screen, when the boot options ask for one.
     if let Some(t) = cmdline.split_whitespace().filter_map(|w| w.strip_prefix("console=")).map(|t| t.split(',').next().unwrap_or(t)).rfind(|t| t.starts_with("ttyS") || t.starts_with("ttyAMA")) {
         add(&["login"], Some(format!("/dev/{t}")));

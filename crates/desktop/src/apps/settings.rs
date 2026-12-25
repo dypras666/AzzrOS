@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 
 #[derive(Default)]
-pub struct SettingsApp { w: i32, page: usize, thumbs: Vec<Canvas>, net: Vec<(String, String)>, kernel: Kernel, users: Users }
+pub struct SettingsApp { w: i32, h: i32, page: usize, thumbs: Vec<Canvas>, net: Vec<(String, String)>, kernel: Kernel, users: Users }
 const PAGES: [&str; 7] = ["Tampilan", "Latar Belakang", "Waktu", "Jaringan", "Bahasa", "Kernel", "Pengguna"];
 const KERNEL: usize = 5;
 const USERS: usize = 6;
@@ -80,10 +80,11 @@ fn thumb(i: i32) -> Rect { rect(SIDE + 28 + (i % 2) * 200, 70 + (i / 2) * 150, 1
 fn tongue(i: i32) -> Rect { rect(SIDE + 28 + (i % 2) * 200, 74 + (i / 2) * 46, 188, 36) }
 fn action(i: i32) -> Rect { rect(SIDE + 28 + i * 164, 300, 152, 34) }
 fn branch(i: i32) -> Rect { rect(SIDE + 28 + i * 140, 136, 128, 34) }
+fn other_computers(h: i32) -> Rect { rect(SIDE + 28, h - 58, text_width(Face::Ui, 13.0, tr("Komputer Lain…")) + 32, 34) }
 fn step(i: i32) -> Rect { rect(SIDE + 28 + i * 152, 80, 40, 34) }
 
 /// Interface names and IPv4 addresses.
-fn addresses() -> Vec<(String, String)> {
+pub(super) fn addresses() -> Vec<(String, String)> {
     let mut out = vec![];
     unsafe {
         let mut p: *mut libc::ifaddrs = std::ptr::null_mut();
@@ -174,6 +175,7 @@ impl App for SettingsApp {
             }
             _ => {
                 if self.net.is_empty() { c.text(x, 74, Face::Ui, 13.0, t.dim, tr("Belum tersambung. Colokkan kabel LAN.")); }
+                button(c, other_computers(c.h), tr("Komputer Lain…"), false);
                 for (i, (n, a)) in self.net.iter().enumerate() {
                     let r = rect(x, 70 + i as i32 * 52, (c.w - x - 28).max(100), 44);
                     c.rrect(r, 8, t.panel);
@@ -201,6 +203,7 @@ impl App for SettingsApp {
             }
             1 => if let Some(i) = pick(wallpaper::NAMES.len() as i32, thumb) { cx.settings.wallpaper = i as usize },
             2 => if let Some(i) = pick(2, step) { cx.settings.utc_offset = (cx.settings.utc_offset + 2 * i - 1).clamp(-12, 14) },
+            3 if other_computers(self.h).contains(x, y) => cx.actions.push(Action::Open(AppKind::Network, None)),
             4 => if let Some(i) = pick(LANGS.len() as i32, tongue) { cx.settings.lang = i as usize },
             USERS => { self.users.click(x, y, SIDE + 28, self.w - SIDE - 56); }
             KERNEL if self.kernel.job.is_none() => {
@@ -217,7 +220,7 @@ impl App for SettingsApp {
         if *cx.settings != old { remember(cx.settings); cx.actions.push(Action::SettingsChanged) }
         true
     }
-    fn resized(&mut self, w: i32, _h: i32) { self.w = w }
+    fn resized(&mut self, w: i32, h: i32) { (self.w, self.h) = (w, h) }
     fn tick(&mut self) -> bool {
         if self.kernel.poll() && self.page == KERNEL { return true }
         if self.users.poll() && self.page == USERS { return true }

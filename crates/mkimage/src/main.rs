@@ -51,8 +51,9 @@ fn guid() -> Res<[u8; 16]> {
 
 fn boot_volume(files: &[(&str, &[u8])]) -> Res<Vec<u8>> {
     let size: usize = files.iter().map(|f| f.1.len()).sum();
-    // Some room is left for replacing the kernel later.
-    let mut img = Cursor::new(vec![0u8; ((size + size / 8 + (3 << 20)) >> 20) << 20]);
+    // Computers in use have a partition of this size with people's files right behind it. A system that fits can replace theirs.
+    const USUAL: usize = 18 << 20;
+    let mut img = Cursor::new(vec![0u8; if size + (1 << 20) <= USUAL { USUAL } else { ((size + size / 8 + (3 << 20)) >> 20) << 20 }]);
     fatfs::format_volume(&mut img, fatfs::FormatVolumeOptions::new().volume_label(*b"AMR-BOOT   "))?;
     {
         let v = fatfs::FileSystem::new(&mut img, fatfs::FsOptions::new())?;

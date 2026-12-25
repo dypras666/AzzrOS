@@ -5,6 +5,7 @@ pub mod field;
 pub mod gate;
 pub mod gfx;
 pub mod icons;
+pub mod job;
 pub mod keys;
 pub mod known;
 pub mod lang;

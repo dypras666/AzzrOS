@@ -135,12 +135,16 @@ impl Desktop {
         if kind.single_window() {
             if let Some(i) = self.wins.iter().position(|w| w.kind == kind) { return self.raise(i) }
         }
+        match apps::create(kind, path) { Ok(a) => self.show(kind, a), Err(e) => self.toast(e) }
+    }
+
+    /// Put a program in a new window.
+    pub fn show(&mut self, kind: AppKind, app: Box<dyn App>) {
         let (cw, ch) = apps::default_size(kind);
-        let app = match apps::create(kind, path) { Ok(a) => a, Err(e) => return self.toast(e) };
         let area = self.work_area();
         let (w, h) = (cw.min(area.w - 20), (ch + TITLE_H).min(area.h - 100));
         let n = (self.next_id as i32 - 1) % 6;
-        let r = rect(((area.w - w) / 2 + (n - 1) * 34).clamp(0, area.w - w), (area.y + (area.h - 90 - h) / 2 + (n - 1) * 26).max(area.y + 4), w, h);
+        let r = rect(((area.w - w) / 2 + (n - 1) * 34).clamp(0, area.w - w), (area.y + (area.h - 90 - h) / 2 + (n - 1) * 26).min(self.h - 84 - h).max(area.y + 4), w, h); // clear of the dock
         self.wins.push(Win { id: self.next_id, kind, rect: r, app, surf: Canvas::new(1, 1), stale: true, minimized: false, restore: None, motion: Some((Motion::Open, Instant::now())) });
         self.next_id += 1;
         let i = self.wins.len() - 1;
@@ -239,6 +243,7 @@ impl Desktop {
         for a in actions {
             match a {
                 Action::Open(k, p) => self.open(k, p),
+                Action::Show(k, a) => self.show(k, a),
                 Action::Close => if let Some(i) = self.index(id) { self.remove(i) },
                 Action::Toast(s) => self.toast(s),
                 Action::SettingsChanged => self.apply_settings(),
@@ -401,7 +406,7 @@ impl Desktop {
 
     fn dock_items(&self) -> Vec<AppKind> {
         let mut v = AppKind::DOCK.to_vec();
-        if self.wins.iter().any(|w| w.kind == AppKind::About) { v.push(AppKind::About) }
+        for k in [AppKind::Remote, AppKind::About] { if self.wins.iter().any(|w| w.kind == k) { v.push(k) } }
         v
     }
 
@@ -486,6 +491,15 @@ impl Desktop {
     // ---- input ---------------------------------------------------------------------------
 
     pub fn set_mods(&mut self, m: Mods) { self.mods = m }
+
+    /// Offer a key to the front window before anything else. True if that was all there is to do about it.
+    pub fn raw_key(&mut self, code: u16, down: bool) -> bool {
+        const TAB: u16 = 15; const L: u16 = 38;
+        if !down { for w in &mut self.wins { w.app.raw_key(code, false); } return false }
+        // There must always be a way back to the other windows, and to the lock.
+        if self.gate.is_some() || self.confirm.is_some() || self.menu.is_some() || self.launcher.is_some() || (self.mods.cmd && matches!(code, TAB | L)) { return false }
+        self.focused().is_some_and(|i| self.wins[i].app.raw_key(code, true))
+    }
 
     pub fn key(&mut self, key: Key) {
         let mods = self.mods;

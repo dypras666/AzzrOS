@@ -12,6 +12,7 @@ PATH="$(dirname "$(rustup which cargo --toolchain stable)"):$PATH"
 export PATH CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 # The TLS library has some C in it. It needs no libc, and clang only looks for one when it knows about musl.
 export CC_aarch64_unknown_linux_musl="${CC_aarch64_unknown_linux_musl:-clang}" CFLAGS_aarch64_unknown_linux_musl="${CFLAGS_aarch64_unknown_linux_musl:--U__musl__}"
+if [ "$(uname -s)" = Darwin ]; then export AR_aarch64_unknown_linux_musl="${AR_aarch64_unknown_linux_musl:-$PWD/tools/ar.sh}"; fi
 
 if [ "$profile" = kernel ]; then
   # The same signature check as on the running system.

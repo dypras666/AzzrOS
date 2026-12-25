@@ -3,6 +3,7 @@ use desktop::keys::{PLAIN, SHIFT};
 
 pub const LEFT_SHIFT: u16 = 42;
 pub const CAPS_LOCK: u16 = 58;
+pub const NUM_LOCK: u16 = 69;
 /// Keys that type nothing: evdev code and X11 symbol.
 const NAMED: &[(u16, u32)] = &[
     (1, 0xff1b), (14, 0xff08), (15, 0xff09), (28, 0xff0d), (29, 0xffe3), (42, 0xffe1), (54, 0xffe2), (56, 0xffe9), (58, 0xffe5), (69, 0xff7f), (70, 0xff14), (96, 0xff8d), (97, 0xffe4), (100, 0xffea),

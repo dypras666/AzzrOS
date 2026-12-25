@@ -5,17 +5,18 @@ use std::cell::Cell;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum AppKind { Files, Terminal, Editor, Calc, Monitor, Settings, About }
+pub enum AppKind { Files, Terminal, Editor, Calc, Monitor, Network, Remote, Settings, About }
 
 impl AppKind {
-    pub const DOCK: [AppKind; 6] = [AppKind::Files, AppKind::Terminal, AppKind::Editor, AppKind::Calc, AppKind::Monitor, AppKind::Settings];
+    pub const DOCK: [AppKind; 7] = [AppKind::Files, AppKind::Terminal, AppKind::Editor, AppKind::Calc, AppKind::Monitor, AppKind::Network, AppKind::Settings];
     pub fn name(self) -> &'static str {
         tr(match self {
             AppKind::Files => "Berkas", AppKind::Terminal => "Terminal", AppKind::Editor => "Editor Teks", AppKind::Calc => "Kalkulator",
-            AppKind::Monitor => "Monitor Aktivitas", AppKind::Settings => "Pengaturan", AppKind::About => "Tentang",
+            AppKind::Monitor => "Monitor Aktivitas", AppKind::Network => "Jaringan", AppKind::Remote => "Layar Jauh", AppKind::Settings => "Pengaturan", AppKind::About => "Tentang",
         })
     }
-    pub fn single_window(self) -> bool { matches!(self, AppKind::Calc | AppKind::Monitor | AppKind::Settings | AppKind::About) }
+    /// Asking for a new one shows the one there is. A remote screen is opened by its address, so there is no plain new one either.
+    pub fn single_window(self) -> bool { matches!(self, AppKind::Calc | AppKind::Monitor | AppKind::Network | AppKind::Remote | AppKind::Settings | AppKind::About) }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,7 +39,7 @@ pub enum Event {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Power { Off, Reboot, Logout }
 
-pub enum Action { Open(AppKind, Option<PathBuf>), Close, Toast(String), SettingsChanged, Restart }
+pub enum Action { Open(AppKind, Option<PathBuf>), Show(AppKind, Box<dyn App>), Close, Toast(String), SettingsChanged, Restart }
 
 pub struct Cx<'a> { pub actions: Vec<Action>, pub clipboard: &'a mut String, pub settings: &'a mut Settings }
 
@@ -57,6 +58,9 @@ pub trait App {
     fn draw(&mut self, c: &mut Canvas);
     /// Returns true when the contents need repainting.
     fn event(&mut self, e: Event, cx: &mut Cx) -> bool;
+    /// A key as the keyboard sends it, before it means anything here. True keeps it from being used in any other way.
+    /// Releases go to every window, so that no key stays down in one that has lost the focus.
+    fn raw_key(&mut self, _code: u16, _down: bool) -> bool { false }
     fn menus(&self) -> Vec<Menu> { Vec::new() }
     fn command(&mut self, _cmd: u32, _cx: &mut Cx) -> bool { false }
     fn resized(&mut self, _w: i32, _h: i32) {}

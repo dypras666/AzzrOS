@@ -19,9 +19,14 @@ fw=$(for d in /opt/homebrew/share/qemu /usr/local/share/qemu /usr/share/qemu /us
 [ -n "$fw" ] || { echo "UEFI firmware for QEMU not found" >&2; exit 1; }
 accel=tcg cpu=max
 if [ "$(uname -sm)" = "Darwin arm64" ]; then accel=hvf cpu=host; elif [ -w /dev/kvm ] && [ "$(uname -m)" = aarch64 ]; then accel=kvm cpu=host; fi
+# While the network settings share something, this computer can reach it: smb://127.0.0.1:4450/Publik and vnc://127.0.0.1:5901.
+net=user,model=virtio-net-pci
+for p in 4450-:445 5901-:5900; do
+  if ! (exec 3<>"/dev/tcp/127.0.0.1/${p%%-*}") 2>/dev/null; then net+=",hostfwd=tcp:127.0.0.1:$p"; fi
+done
 display=()
 # Lets the window be resized; the desktop then takes on its size.
 [ "$(uname -s)" = Darwin ] && display=(-display cocoa,zoom-to-fit=on)
 exec qemu-system-aarch64 -name amrbianos -M virt -accel $accel -cpu $cpu -smp 4 -m 1G -bios "$fw" \
-  -drive file="$disk",format=raw,if=virtio -nic user,model=virtio-net-pci \
+  -drive file="$disk",format=raw,if=virtio -nic $net \
   -device virtio-gpu-pci,xres=1280,yres=800 -device qemu-xhci -device usb-kbd -device usb-tablet ${display[@]+"${display[@]}"}

@@ -15,9 +15,9 @@ use std::time::Duration;
 type R = Result<i32, String>;
 
 /// Tools that keep root's rights when somebody else starts them. Each decides for itself what its caller may do.
-const TRUSTED: [&str; 7] = ["sudo", "su", "passwd", "chkpwd", "poweroff", "reboot", "kernel"];
+const TRUSTED: [&str; 8] = ["sudo", "su", "passwd", "chkpwd", "poweroff", "reboot", "kernel", "smb"];
 static CALLER: AtomicU32 = AtomicU32::new(0);
-fn caller() -> u32 { CALLER.load(Ordering::Relaxed) }
+pub fn caller() -> u32 { CALLER.load(Ordering::Relaxed) }
 
 /// The file is setuid root for the sake of the tools above; all others give that up here, before they do anything.
 pub fn confine(name: &str) {
@@ -42,7 +42,7 @@ pub fn confine(name: &str) {
 }
 
 /// Become `u` for good.
-fn become_user(u: &User) -> io::Result<()> {
+pub fn become_user(u: &User) -> io::Result<()> {
     let groups: Vec<libc::gid_t> = Store::system().groups(u).iter().map(|g| g.0).collect();
     unsafe {
         if libc::setgroups(groups.len(), groups.as_ptr()) != 0 || libc::setgid(u.gid) != 0 || libc::setuid(u.uid) != 0 { return Err(io::Error::last_os_error()) }
@@ -326,6 +326,13 @@ fn create(n: &New) -> Result<(), Error> {
     Ok(())
 }
 
+/// Says whose desktop is on the screen. Only root can write it.
+const PRESENT: &str = "/run/session";
+/// The user who is logged in on the screen, if anybody is.
+pub fn present() -> Option<User> { Store::system().user(fs::read_to_string(PRESENT).ok()?.trim()).filter(|u| u.uid >= accounts::FIRST_UID) }
+/// The desktop starts over: nobody is logged in any more.
+pub fn nobody_present() { let _ = fs::remove_file(PRESENT); }
+
 pub struct Host;
 
 impl System for Host {
@@ -352,6 +359,7 @@ impl System for Host {
     fn enter(&self, user: &str) -> Result<(), Error> {
         let u = Store::system().user(user).ok_or(Error::NoUser)?;
         homes::attach(&u)?;
+        fs::write(PRESENT, &u.name)?;
         Ok(become_user(&u)?)
     }
 }

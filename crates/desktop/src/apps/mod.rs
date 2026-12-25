@@ -1,11 +1,11 @@
-pub mod calc; mod about; mod editor; mod files; mod monitor; mod settings; pub mod terminal; pub mod users;
+pub mod calc; mod about; mod editor; pub mod files; mod monitor; mod network; pub mod remote; mod settings; pub mod terminal; pub mod users;
 use crate::app::*;
 use std::path::PathBuf;
 
 pub fn default_size(k: AppKind) -> (i32, i32) {
     match k {
         AppKind::Files => (780, 460), AppKind::Terminal => (740, 440), AppKind::Editor => (720, 500), AppKind::Calc => (264, 372),
-        AppKind::Monitor => (640, 460), AppKind::Settings => (640, 440), AppKind::About => (420, 330),
+        AppKind::Monitor => (640, 460), AppKind::Network | AppKind::Settings => (640, 440), AppKind::Remote => (1024, 640), AppKind::About => (420, 330),
     }
 }
 
@@ -16,6 +16,7 @@ pub fn create(k: AppKind, path: Option<PathBuf>) -> Result<Box<dyn App>, String>
         AppKind::Editor => Box::new(editor::Editor::open(path)?),
         AppKind::Calc => Box::<calc::Calc>::default(),
         AppKind::Monitor => Box::new(monitor::Monitor::new()),
+        AppKind::Network | AppKind::Remote => Box::new(network::Network::new()),
         AppKind::Settings => Box::new(settings::SettingsApp::default()),
         AppKind::About => Box::new(about::About),
     })

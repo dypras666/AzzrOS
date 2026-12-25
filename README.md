@@ -5,9 +5,10 @@ A small desktop operating system for ARM64 computers. The kernel is Armbian's; e
 | Part | What it is | Where |
 |---|---|---|
 | Boot program | UEFI, unpacks the kernel, falls back if an updated kernel fails | `crates/loader` |
-| System | init, drivers, network, accounts, shell and 55 tools in one static program | `crates/os` |
-| Desktop | Compositor, dock, menu bar, search, 7 programs. No X11, Wayland or GTK | `crates/desktop` |
+| System | init, drivers, network, accounts, shell and 57 tools in one static program | `crates/os` |
+| Desktop | Compositor, dock, menu bar, search, 9 programs. No X11, Wayland or GTK | `crates/desktop` |
 | Accounts | Users, passwords and groups in the usual Linux files | `crates/accounts` |
+| Network | SMB listing, RDP and VNC viewers, VNC server | `crates/net` |
 | Kernel packages | Signature check, unpacking, choice of drivers | `crates/kpkg` |
 | Image builder | GPT, FAT, initrd | `crates/mkimage`, `crates/gptlite` |
 
@@ -52,6 +53,31 @@ passwd                              # change your own password
 - On an installation from before there were accounts, the existing files go to the first account.
 - A forgotten password can only be replaced by another administrator, with `sudo passwd NAME`.
 
+## Other computers
+
+The Network program opens folders and screens of other computers, and shares this one's.
+
+| From | To | How |
+|---|---|---|
+| AzzrOS | Windows, Mac or NAS folders | SMB 3. They appear in Files, and under `/net/USER/COMPUTER/FOLDER` |
+| AzzrOS | Windows desktop | RDP, with Remote Desktop switched on in Windows |
+| AzzrOS | Mac screen, or any VNC server | VNC, with Screen Sharing and its VNC password switched on |
+| Windows, Mac | The folder `Publik` in your home | `\\ADDRESS\Publik` or `smb://ADDRESS/Publik`, with your user name and the password the program shows |
+| Mac, or a VNC program elsewhere | This screen | `vnc://ADDRESS`, with the password the program shows. Windows has no VNC viewer of its own |
+
+```bash
+smb list 192.168.1.10 -u budi                 # the password is read from standard input
+smb mount //192.168.1.10/Dokumen -u budi      # opens it, and prints where
+smb umount /net/budi/192.168.1.10/Dokumen
+```
+
+- Nothing is shared until you switch it on, and only while you are logged in. The passwords are random and are not the one of your account.
+- **VNC is not encrypted, and its passwords have at most 8 letters.** Use it on a network you trust. RDP is encrypted. SMB never sends the password itself, but the files may travel in the clear.
+- The first time you connect to a Windows desktop its certificate is remembered. If it changes later you are asked before going on.
+- Not there yet: finding computers by itself, a shared clipboard, sound, and copying files over a remote screen.
+- Tried between two AzzrOS machines, and against impacket (SMB client and server), macOS's own SMB client, QEMU's VNC server and an IronRDP server. **Not yet tried against a real Windows computer or a Mac's Screen Sharing.**
+- In QEMU, `run.sh` makes the shared folder and screen reachable from the host as `smb://127.0.0.1:4450/Publik` and `vnc://127.0.0.1:5901`.
+
 ## Languages
 
 Indonesian (the default), English, Malay, Spanish, French and German, under Settings > Language. The command-line tools speak English only.
@@ -88,7 +114,7 @@ The first start stretches the data partition to the end of the disk and formats 
 
 - Ordinary Linux programs (Firefox, LibreOffice, `apt` packages) do not run: there is no glibc, X11, Wayland or package manager.
 - No Wi-Fi, sound, Bluetooth, GPU acceleration or HTTPS yet. Network is wired, IPv4 only.
-- One person at a time: logging out closes that person's programs. No remote login.
+- One person at a time: logging out closes that person's programs. The shared screen is the same one that is in front of the computer.
 - US keyboard layout only. The shell has no `if`, `for` or `$(...)` yet.
 - Files are kept on FAT32: at most 4 GB each. They have no permissions of their own: everything in a home belongs to its user.
 
@@ -97,7 +123,7 @@ The first start stretches the data partition to the end of the disk and formats 
 ```bash
 cargo test --release            # SHOTS=dir keeps pictures of the desktop
 cargo test -p desktop           # debug build: also checks that button texts fit
-python3 tests/vm.py dir         # boots three machines in QEMU at once; needs a test image, see the top of the file
+python3 tests/vm.py dir         # boots five machines in QEMU at once; needs a test image, see the top of the file
 python3 tests/vm.py dir kernel  # kernel update, fallback and rollback; downloads about 90 MB
 ```
 

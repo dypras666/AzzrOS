@@ -1,7 +1,8 @@
 //! Lets Windows and macOS open the shared folder. The kernel's ksmbd does the work; it asks this program
 //! over a generic netlink socket who may sign in and what is shared.
-use crate::smb;
-use desktop::sharing::{Sharing, FILES_STATUS, FOLDER, USER};
+use crate::{session, smb};
+use accounts::User;
+use desktop::sharing::{Sharing, FILES_STATUS, FOLDER};
 use net::rpc::{Pipe, Share, DISK, PIPE};
 use std::collections::HashMap;
 use std::fs;
@@ -115,11 +116,11 @@ fn start(n: &mut Netlink) -> Result<(), String> {
     Err(format!("the kernel server is in state '{}'", state()))
 }
 
-struct Server { config: Sharing, folder: String, pipes: HashMap<u32, Pipe>, shares: Vec<Share> }
+struct Server { user: User, config: Sharing, folder: String, pipes: HashMap<u32, Pipe>, shares: Vec<Share> }
 impl Server {
-    fn new(config: Sharing) -> Self {
+    fn new(user: User, config: Sharing) -> Self {
         let shares = vec![Share { name: FOLDER.into(), kind: DISK, note: "AzzrOS".into() }, Share { name: "IPC$".into(), kind: PIPE, note: "IPC".into() }];
-        Server { config, folder: desktop::app::home().join(FOLDER).to_string_lossy().into_owned(), pipes: HashMap::new(), shares }
+        Server { folder: user.home.join(FOLDER).to_string_lossy().into_owned(), user, config, pipes: HashMap::new(), shares }
     }
     fn login(&self, q: &[u8]) -> Option<Vec<u8>> {
         let name = text(q.get(4..52)?);
@@ -129,7 +130,10 @@ impl Server {
         put(&mut r, 12, &q[4..52]);
         const GOOD: u16 = 1;
         const NO_SUCH_USER: u16 = 8;
-        if name.eq_ignore_ascii_case(USER) {
+        if name.eq_ignore_ascii_case(&self.user.name) {
+            // Whoever signs in acts with the rights of the user who shares, and no others.
+            put(&mut r, 4, &self.user.gid.to_ne_bytes());
+            put(&mut r, 8, &self.user.uid.to_ne_bytes());
             put(&mut r, 60, &GOOD.to_ne_bytes());
             put(&mut r, 62, &16u16.to_ne_bytes());
             put(&mut r, 64, &net::ntlm::password_hash(&self.config.files_password));
@@ -182,7 +186,7 @@ impl Server {
             TREE_CONNECT => {
                 const NO_USER: u16 = 3; const NO_SHARE: u16 = 2; const MAY_WRITE: u16 = 4;
                 let (user, share) = (text(q.get(24..72)?), text(q.get(72..136)?).to_lowercase());
-                let status = if !user.eq_ignore_ascii_case(USER) { NO_USER } else if share == "ipc$" || share == FOLDER.to_lowercase() { 0 } else { NO_SHARE };
+                let status = if !user.eq_ignore_ascii_case(&self.user.name) { NO_USER } else if share == "ipc$" || share == FOLDER.to_lowercase() { 0 } else { NO_SHARE };
                 let mut r = vec![0; 72];
                 put(&mut r, 0, &q[..4]);
                 put(&mut r, 4, &status.to_ne_bytes());
@@ -199,12 +203,18 @@ impl Server {
 
 fn report(s: &str) { let _ = fs::write(FILES_STATUS, s); }
 
+/// Who is logged in, if they share their folder.
+fn wish() -> Option<(User, Sharing)> { session::present().map(|u| { let s = Sharing::of(&u.home); (u, s) }).filter(|(_, s)| s.files) }
+
 pub fn run() -> i32 {
     let mut last_problem = String::new();
+    let mut last_user = None;
     loop {
-        let config = Sharing::load();
-        if !config.files { report("off"); std::thread::sleep(Duration::from_secs(1)); continue }
-        if let Err(e) = serve(config) {
+        let user = session::present().map(|u| u.name);
+        if let Some(u) = last_user.filter(|u| Some(u) != user.as_ref()) { smb::release(&u) }
+        last_user = user;
+        let Some((user, config)) = wish() else { report("off"); std::thread::sleep(Duration::from_secs(1)); continue };
+        if let Err(e) = serve(user, config) {
             if e != last_problem { eprintln!("smbd: {e}") }
             report(&format!("error {e}"));
             last_problem = e;
@@ -213,11 +223,12 @@ pub fn run() -> i32 {
     }
 }
 
-/// Runs the server until the settings change.
-fn serve(config: Sharing) -> Result<(), String> {
+/// Runs the server until the settings or the user change.
+fn serve(user: User, config: Sharing) -> Result<(), String> {
     smb::load_drivers("ksmbd");
-    let mut server = Server::new(config);
-    fs::create_dir_all(&server.folder).map_err(|e| format!("{}: {e}", server.folder))?;
+    let mut server = Server::new(user, config);
+    // The desktop makes it, with the user's own rights.
+    if !std::path::Path::new(&server.folder).is_dir() { return Err(format!("{} is missing", server.folder)) }
     // Something may be left over from an earlier run of this program.
     stop();
     let mut n = Netlink::open().map_err(|e| e.to_string())?;
@@ -225,17 +236,20 @@ fn serve(config: Sharing) -> Result<(), String> {
     report("on");
     eprintln!("smbd: sharing {}", server.folder);
     let mut buf = vec![0; 128 << 10];
+    let mut checked = std::time::Instant::now();
     loop {
         if let Some((kind, body)) = n.receive(&mut buf, 1000).map_err(|e| e.to_string())? {
             if kind == libc::NLMSG_ERROR as u16 { eprintln!("smbd: the kernel refused an answer: {}", io::Error::from_raw_os_error(-(u32_at(body, 0).unwrap_or(0) as i32))) }
-            if kind != n.family { continue }
-            let event = body[0];
-            let answer = attributes(&body[4..]).find(|(id, _)| *id == event as u16).and_then(|(_, q)| server.answer(event, q));
-            if let Some(a) = answer { n.send(event + 1, event as u16 + 1, &a, libc::NLM_F_REQUEST as u16).map_err(|e| e.to_string())? }
-            continue;
+            if kind == n.family {
+                let event = body[0];
+                let answer = attributes(&body[4..]).find(|(id, _)| *id == event as u16).and_then(|(_, q)| server.answer(event, q));
+                if let Some(a) = answer { n.send(event + 1, event as u16 + 1, &a, libc::NLM_F_REQUEST as u16).map_err(|e| e.to_string())? }
+            }
         }
-        let now = Sharing::load();
-        let same = (now.files, &now.files_password) == (server.config.files, &server.config.files_password);
+        // Also while there is a lot to do: whoever switches this off wants it off.
+        if checked.elapsed() < Duration::from_secs(1) { continue }
+        checked = std::time::Instant::now();
+        let same = wish().is_some_and(|(u, s)| u == server.user && s.files_password == server.config.files_password);
         if !same { stop(); return Ok(()) }
         if state() != "running" { return Err("the kernel server stopped".into()) }
     }
