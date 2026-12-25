@@ -1,5 +1,5 @@
 //! Windows, menu bar, dock, launcher, and the compositor that puts them on screen.
-use crate::{app::*, apps, gfx::*, icons, lang, wallpaper};
+use crate::{app::*, apps, gfx::*, icons, lang, programs, wallpaper};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -72,6 +72,7 @@ const C_LEFT: u32 = SYS + 8; const C_RIGHT: u32 = SYS + 9; const C_NEW: u32 = SY
 impl Desktop {
     pub fn new(w: i32, h: i32, settings: Settings) -> Self {
         set_theme(&settings);
+        programs::scan();
         let now = Instant::now();
         let mut d = Desktop {
             w, h, frame: Canvas::new(w, h), wall: wallpaper::draw(settings.wallpaper, w, h), wins: vec![], next_id: 1, dirty: rect(0, 0, w, h),
@@ -237,6 +238,15 @@ impl Desktop {
                 Action::Toast(s) => self.toast(s),
                 Action::SettingsChanged => self.apply_settings(),
                 Action::Restart => { self.confirm = Some(Power::Reboot); self.damage_all() }
+                Action::MenusChanged => { self.close_menu(); self.damage(rect(0, 0, self.w, BAR_H)) }
+                Action::Size(w, h) => if let Some(i) = self.index(id) {
+                    let (a, r) = (self.work_area(), self.wins[i].rect);
+                    // The user's own choice of size counts for more.
+                    if self.wins[i].restore.is_none() {
+                        let (w, h) = (w.clamp(MIN_W, a.w.max(MIN_W)), (h.clamp(0, 1 << 20) + TITLE_H).clamp(MIN_H, a.h.max(MIN_H)));
+                        self.place(i, rect(r.x.min(a.w - w).max(0), r.y.min(a.bottom() - h).max(a.y), w, h));
+                    }
+                },
             }
         }
     }
@@ -339,8 +349,8 @@ impl Desktop {
     // ---- dock ----------------------------------------------------------------------------
 
     fn dock_items(&self) -> Vec<AppKind> {
-        let mut v = AppKind::DOCK.to_vec();
-        if self.wins.iter().any(|w| w.kind == AppKind::About) { v.push(AppKind::About) }
+        let mut v = AppKind::dock();
+        for w in &self.wins { if !v.contains(&w.kind) { v.push(w.kind) } }
         v
     }
 
@@ -390,7 +400,7 @@ impl Desktop {
                 files.push(e.path());
             }
         }
-        self.launcher = Some(Launcher { query: String::new(), files, hits: AppKind::DOCK.iter().map(|k| Hit::App(*k)).collect(), sel: 0 });
+        self.launcher = Some(Launcher { query: String::new(), files, hits: AppKind::dock().into_iter().take(8).map(Hit::App).collect(), sel: 0 });
         self.damage(self.launcher_area());
     }
     fn launcher_rect(&self, rows: usize) -> Rect { let w = 580.min(self.w - 40); rect((self.w - w) / 2, self.h / 5, w, 56 + if rows > 0 { rows as i32 * 40 + 12 } else { 0 }) }
@@ -401,7 +411,7 @@ impl Desktop {
         let q = l.query.to_lowercase();
         let mut hits: Vec<Hit> = vec![];
         if l.query.chars().any(|c| "+-*/".contains(c)) { if let Some(v) = apps::calc::eval(&l.query) { hits.push(Hit::Sum(apps::calc::format(v))) } }
-        hits.extend(AppKind::DOCK.iter().filter(|k| k.name().to_lowercase().contains(&q)).map(|k| Hit::App(*k)));
+        hits.extend(AppKind::all().into_iter().filter(|k| k.name().to_lowercase().contains(&q)).map(Hit::App));
         if !q.trim().is_empty() {
             hits.extend(l.files.iter().filter(|f| f.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains(&q))).cloned().map(Hit::File));
         }
@@ -416,7 +426,7 @@ impl Desktop {
         self.damage(self.launcher_area());
         match l.hits.get(i) {
             Some(Hit::App(k)) => self.open(*k, None),
-            Some(Hit::File(p)) => { let k = if p.is_dir() { AppKind::Files } else { AppKind::Editor }; self.open(k, Some(p.clone())) }
+            Some(Hit::File(p)) => { self.open(programs::opener(p), Some(p.clone())) }
             Some(Hit::Sum(s)) => { self.clipboard = s.clone(); self.toast(trf("{} disalin", &s)) }
             None => {}
         }
@@ -640,9 +650,11 @@ impl Desktop {
 
     pub fn fds(&self) -> Vec<(u32, i32)> { self.wins.iter().filter_map(|w| Some((w.id, w.app.fd()?))).collect() }
     pub fn readable(&mut self, id: u32) { self.with_app(id, |a, cx| a.readable(cx)) }
-    pub fn busy(&self) -> bool { !self.dirty.is_empty() || self.wins.iter().any(|w| w.motion.is_some() || (w.stale && !w.minimized)) }
+    pub fn busy(&self) -> bool { !self.dirty.is_empty() || self.wins.iter().any(|w| w.motion.is_some() || (w.stale && !w.minimized) || w.app.busy()) }
 
     pub fn tick(&mut self) {
+        let busy: Vec<u32> = self.wins.iter().filter(|w| w.app.busy()).map(|w| w.id).collect();
+        for id in busy { self.with_app(id, |a, cx| a.idle(cx)) }
         let now = Instant::now();
         let n = self.toasts.len();
         self.toasts.retain(|t| now - t.1 < TOAST);
@@ -650,6 +662,7 @@ impl Desktop {
         if now - self.last_tick >= Duration::from_secs(1) {
             self.last_tick = now;
             for w in &mut self.wins { if w.app.tick() { w.stale = true } }
+            if programs::scan() { self.damage(rect(0, self.h - DOCK_STRIP, self.w, DOCK_STRIP)) }
             let c = self.clock_text();
             if c != self.clock { self.clock = c; self.damage(rect(0, 0, self.w, BAR_H)) }
         }
@@ -856,6 +869,11 @@ impl Desktop {
 impl Desktop {
     /// Repaint everything on the next `render`.
     pub fn redraw_all(&mut self) { self.focus_changed(); self.damage_all() }
+    /// For tests: what the user would see or do by other means.
+    pub fn front_title(&self) -> Option<String> { self.focused().map(|i| self.wins[i].app.title()) }
+    pub fn clipboard(&self) -> &str { &self.clipboard }
+    pub fn notices(&self) -> Vec<&str> { self.toasts.iter().map(|t| t.0.as_str()).collect() }
+    pub fn change_settings(&mut self, s: Settings) { self.settings = s; self.apply_settings() }
     /// Top-left corner of the front window.
     pub fn front_origin(&self) -> Option<(i32, i32)> { self.focused().map(|i| (self.wins[i].rect.x, self.wins[i].rect.y)) }
     pub fn front_rect(&self) -> Option<Rect> { self.focused().map(|i| self.wins[i].rect) }

@@ -27,6 +27,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
+name = "azzros-kit"
+version = "0.1.0"
+dependencies = [
+ "fontdue",
+ "libc",
+]
+
+[[package]]
 name = "bitflags"
 version = "1.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -103,11 +111,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "deb"
+version = "0.1.0"
+dependencies = [
+ "lzma-rust2",
+ "miniz_oxide 0.8.9",
+ "mkdeb",
+ "ruzstd",
+]
+
+[[package]]
 name = "desktop"
 version = "0.1.0"
 dependencies = [
- "fontdue",
+ "azzros-kit",
+ "deb",
  "libc",
+ "miniz_oxide 0.8.9",
  "png",
  "vte",
 ]
@@ -291,6 +311,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mkdeb"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "mkimage"
 version = "0.1.0"
 dependencies = [
@@ -332,6 +359,7 @@ dependencies = [
 name = "os"
 version = "0.1.0"
 dependencies = [
+ "deb",
  "desktop",
  "fatfs",
  "gptlite",

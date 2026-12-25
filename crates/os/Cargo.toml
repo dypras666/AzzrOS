@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 desktop = { path = "../desktop" }
+deb = { path = "../deb" }
 kpkg = { path = "../kpkg" }
 libc = "0.2"
 ruzstd = "0.9"

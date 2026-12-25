@@ -7,7 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const NAMES: &[&str] = &["sh", "ls", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "echo", "printf", "pwd", "grep", "head", "tail", "wc", "sort", "uniq", "find", "du", "df", "ps", "kill",
-    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "kernel", "reboot", "poweroff", "help"];
+    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "kernel", "dpkg", "reboot", "poweroff", "help"];
 
 type R = Result<i32, String>;
 fn ctx<T>(r: io::Result<T>, what: impl AsRef<Path>) -> Result<T, String> { r.map_err(|e| format!("{}: {e}", what.as_ref().display())) }
@@ -33,6 +33,7 @@ pub fn run(name: &str, a: &[String]) -> i32 {
     let r = match name {
         "desktop" => desktop(),
         "kernel" => crate::kernel::main(a),
+        "dpkg" => crate::dpkg::main(a),
         #[cfg(target_os = "linux")] "netd" => Ok(crate::net::run()),
         _ => tool(name, a),
     };

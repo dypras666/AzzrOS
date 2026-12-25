@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-fontdue = { version = "0.9.3", default-features = false, features = ["hashbrown"] }
+deb = { path = "../deb" }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+kit = { package = "azzros-kit", path = "../kit" }
 libc = "0.2"
 vte = "0.15"
 

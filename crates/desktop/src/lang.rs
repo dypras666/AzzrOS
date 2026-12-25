@@ -1,30 +1,10 @@
 //! The languages of the interface. Text in the program is Indonesian and doubles as the key.
-use std::cell::Cell;
-
-pub const LANGS: [(&str, &str); 6] = [("id", "Bahasa Indonesia"), ("en", "English"), ("ms", "Bahasa Melayu"), ("es", "Español"), ("fr", "Français"), ("de", "Deutsch")];
-
-thread_local!(static LANG: Cell<usize> = const { Cell::new(0) });
-pub fn set_lang(i: usize) { LANG.set(i.min(LANGS.len() - 1)) }
-pub fn lang() -> usize { LANG.get() }
+pub use kit::lang::*;
 
 /// The text in the chosen language; anything without a translation stays as it is.
-pub fn tr(s: &'static str) -> &'static str {
-    match lang() { 0 => s, l => TEXT.iter().find(|r| r[0] == s).map_or(s, |r| r[l]) }
-}
+pub fn tr(s: &'static str) -> &'static str { find(TEXT, s) }
 /// The same, with `{}` replaced.
 pub fn trf(s: &'static str, x: impl std::fmt::Display) -> String { tr(s).replacen("{}", &x.to_string(), 1) }
-
-pub fn decimal() -> char { if matches!(lang(), 1 | 2) { '.' } else { ',' } }
-pub fn time(h: u32, m: u32) -> String { format!("{h:02}{}{m:02}", if lang() == 0 { '.' } else { ':' }) }
-pub fn day(i: usize) -> &'static str {
-    [["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["Ahd", "Isn", "Sel", "Rab", "Kha", "Jum", "Sab"],
-     ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"], ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."], ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]][lang()][i % 7]
-}
-pub fn month(i: usize) -> &'static str {
-    [["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"], ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-     ["Jan", "Feb", "Mac", "Apr", "Mei", "Jun", "Jul", "Ogos", "Sep", "Okt", "Nov", "Dis"], ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
-     ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."], ["Jan", "Feb", "März", "Apr", "Mai", "Juni", "Juli", "Aug", "Sept", "Okt", "Nov", "Dez"]][lang()][i % 12]
-}
 
 #[rustfmt::skip]
 const TEXT: &[[&str; 6]] = &[
@@ -179,12 +159,35 @@ const TEXT: &[[&str; 6]] = &[
     ["{} gagal dijalankan dan tidak dipakai.", "{} failed to start and is not used.", "{} gagal dimulakan dan tidak digunakan.", "{} no arrancó y no se usa.", "{} n’a pas démarré ; il n’est pas utilisé.", "{} startete nicht und wird nicht benutzt."],
     ["Gagal: {}", "Failed: {}", "Gagal: {}", "Error: {}", "Échec : {}", "Fehler: {}"],
     ["Bila kernel baru gagal, yang lama dipakai lagi otomatis.", "If a new kernel fails, the old one returns by itself.", "Jika kernel baharu gagal, yang lama digunakan semula.", "Si el nuevo kernel falla, vuelve el anterior.", "Si le nouveau noyau échoue, l’ancien revient.", "Startet ein neuer Kernel nicht, kommt der alte zurück."],
+    // Installed programs
+    ["Program Terpasang", "Installed Programs", "Program Dipasang", "Programas instalados", "Programmes installés", "Installierte Programme"],
+    ["Pasang Program", "Install Program", "Pasang Program", "Instalar programa", "Installer un programme", "Programm installieren"],
+    ["Program ini sudah tidak terpasang.", "This program is no longer installed.", "Program ini tidak lagi dipasang.", "Este programa ya no está instalado.", "Ce programme n’est plus installé.", "Dieses Programm ist nicht mehr installiert."],
+    ["Program gagal dibuka: {}", "The program could not be opened: {}", "Program gagal dibuka: {}", "No se pudo abrir el programa: {}", "Impossible d’ouvrir le programme : {}", "Programm konnte nicht geöffnet werden: {}"],
+    ["{} berhenti tiba-tiba.", "{} stopped unexpectedly.", "{} terhenti secara tiba-tiba.", "{} se cerró inesperadamente.", "{} s’est arrêté inopinément.", "{} wurde unerwartet beendet."],
+    ["Paket ini tidak bisa dipakai: {}", "This package cannot be used: {}", "Pakej ini tidak boleh digunakan: {}", "Este paquete no se puede usar: {}", "Ce paquet est inutilisable : {}", "Dieses Paket ist nicht verwendbar: {}"],
+    ["Paket ini dibuat untuk prosesor {}.", "This package is made for {} processors.", "Pakej ini dibuat untuk pemproses {}.", "Este paquete es para procesadores {}.", "Ce paquet est prévu pour les processeurs {}.", "Dieses Paket ist für {}-Prozessoren."],
+    ["Paket ini membutuhkan {}, yang tidak ada di AzzrOS.", "This package needs {}, which AzzrOS does not have.", "Pakej ini memerlukan {}, yang tiada dalam AzzrOS.", "Este paquete necesita {}, que no está en AzzrOS.", "Ce paquet a besoin de {}, absent d’AzzrOS.", "Dieses Paket braucht {}, das AzzrOS nicht hat."],
+    ["Paket ini ingin mengganti berkas milik yang lain: /{}", "This package would replace a file that is not its own: /{}", "Pakej ini mahu mengganti fail milik yang lain: /{}", "Este paquete reemplazaría un archivo ajeno: /{}", "Ce paquet remplacerait un fichier qui n’est pas le sien : /{}", "Dieses Paket würde eine fremde Datei ersetzen: /{}"],
+    ["Masih dibutuhkan oleh {}.", "Still needed by {}.", "Masih diperlukan oleh {}.", "{} todavía lo necesita.", "Encore nécessaire à {}.", "Wird noch von {} gebraucht."],
+    ["{} tidak terpasang.", "{} is not installed.", "{} tidak dipasang.", "{} no está instalado.", "{} n’est pas installé.", "{} ist nicht installiert."],
+    ["{} sudah terpasang.", "{} is installed.", "{} telah dipasang.", "{} está instalado.", "{} est installé.", "{} ist installiert."],
+    ["{} sudah dihapus.", "{} was removed.", "{} telah dibuang.", "{} se eliminó.", "{} a été supprimé.", "{} wurde entfernt."],
+    ["Versi {}", "Version {}", "Versi {}", "Versión {}", "Version {}", "Version {}"],
+    ["Pembuat: {}", "Made by: {}", "Pembuat: {}", "Autor: {}", "Auteur : {}", "Hersteller: {}"],
+    ["Program dari paket bisa membaca dan mengubah berkas Anda. Pasang hanya dari sumber yang Anda percaya.", "Programs from packages can read and change your files. Install only from sources you trust.", "Program daripada pakej boleh membaca dan mengubah fail anda. Pasang hanya daripada sumber yang dipercayai.", "Los programas pueden leer y cambiar tus archivos. Instala solo de fuentes de confianza.", "Un programme peut lire et modifier vos fichiers. N’installez que depuis des sources sûres.", "Programme können Ihre Dateien lesen und ändern. Nur aus vertrauenswürdigen Quellen installieren."],
+    ["Skrip pemasangan di dalam paket ini tidak dijalankan.", "Setup scripts in this package are not run.", "Skrip pemasangan dalam pakej ini tidak dijalankan.", "Los scripts de instalación del paquete no se ejecutan.", "Les scripts d’installation du paquet ne sont pas exécutés.", "Installationsskripte des Pakets werden nicht ausgeführt."],
+    ["Sedang memasang…", "Installing…", "Sedang memasang…", "Instalando…", "Installation…", "Wird installiert…"],
+    ["Perbarui", "Update", "Kemas kini", "Actualizar", "Mettre à jour", "Aktualisieren"],
+    ["Yakin?", "Sure?", "Pasti?", "¿Seguro?", "Sûr ?", "Sicher?"],
+    ["Belum ada program tambahan.", "No programs have been added yet.", "Belum ada program tambahan.", "Aún no hay programas añadidos.", "Aucun programme ajouté pour l’instant.", "Noch keine Programme hinzugefügt."],
+    ["Buka berkas .deb dari Berkas untuk memasangnya.", "Open a .deb file from Files to install it.", "Buka fail .deb daripada Fail untuk memasangnya.", "Abre un archivo .deb desde Archivos para instalarlo.", "Ouvrez un fichier .deb depuis Fichiers pour l’installer.", "Zum Installieren eine .deb-Datei in Dateien öffnen."],
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    const SOURCES: [&str; 12] = [include_str!("app.rs"), include_str!("wm.rs"), include_str!("linux.rs"), include_str!("wallpaper.rs"), include_str!("apps/mod.rs"), include_str!("apps/files.rs"),
+    const SOURCES: [&str; 15] = [include_str!("programs.rs"), include_str!("apps/packages.rs"), include_str!("apps/remote.rs"), include_str!("app.rs"), include_str!("wm.rs"), include_str!("linux.rs"), include_str!("wallpaper.rs"), include_str!("apps/mod.rs"), include_str!("apps/files.rs"),
         include_str!("apps/editor.rs"), include_str!("apps/calc.rs"), include_str!("apps/monitor.rs"), include_str!("apps/settings.rs"), include_str!("apps/about.rs"), include_str!("apps/terminal.rs")];
     #[test] fn every_text_is_translated() {
         for s in SOURCES { for f in ["tr(\"", "trf(\""] { for p in s.split(f).skip(1) {

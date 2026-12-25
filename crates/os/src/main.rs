@@ -5,6 +5,7 @@
 #[cfg(target_os = "linux")] mod modules;
 #[cfg(target_os = "linux")] mod net;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))] mod dhcp;
+mod dpkg;
 mod glob;
 mod http;
 mod kernel;

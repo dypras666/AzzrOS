@@ -17,7 +17,7 @@ pub fn run() -> ! {
         let _ = fs::create_dir_all(dst);
         if let Err(e) = disk::mount(src, dst, kind, libc::MS_NOSUID, opt) { say(&format!("{dst}: {e}")) }
     }
-    std::env::set_var("PATH", "/bin");
+    std::env::set_var("PATH", "/bin:/usr/bin");
     std::env::set_var("HOME", "/home");
     std::env::set_var("TERM", "linux");
     let _ = symlink("/proc/self/fd", "/dev/fd");
@@ -51,6 +51,8 @@ pub fn run() -> ! {
         Ok(()) => say("files are kept on the data partition"),
         Err(e) => { say(&format!("running from memory: {e}")); std::env::set_var("AMR_VOLATILE", "1") }
     }
+    // Installed programs have to be back before the desktop looks for them.
+    for (f, e) in crate::dpkg::system().restore() { say(&format!("{f}: {e}")) }
     for d in ["Dokumen", "Unduhan"] { let _ = fs::create_dir_all(format!("/home/{d}")); }
 
     let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();

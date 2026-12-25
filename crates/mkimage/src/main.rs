@@ -3,7 +3,7 @@ use kpkg::drivers::{Cpio, Tree};
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fs;
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 type Res<T> = Result<T, Box<dyn Error>>;
@@ -68,8 +68,45 @@ fn boot_volume(files: &[(&str, &[u8])]) -> Res<Vec<u8>> {
     Ok(img.into_inner())
 }
 
+/// One partition of a disk image, seen as a disk of its own.
+struct Slice { f: fs::File, first: u64, len: u64, at: u64 }
+impl Read for Slice { fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.f.seek(SeekFrom::Start(self.first + self.at))?; let n = b.len().min((self.len - self.at) as usize); let n = self.f.read(&mut b[..n])?; self.at += n as u64; Ok(n) } }
+impl Write for Slice {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.f.seek(SeekFrom::Start(self.first + self.at))?; let n = b.len().min((self.len - self.at) as usize); let n = self.f.write(&b[..n])?; self.at += n as u64; Ok(n) }
+    fn flush(&mut self) -> std::io::Result<()> { self.f.flush() }
+}
+impl Seek for Slice {
+    fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> {
+        let to = match p { SeekFrom::Start(n) => n as i64, SeekFrom::Current(n) => self.at as i64 + n, SeekFrom::End(n) => self.len as i64 + n };
+        if to < 0 || to as u64 > self.len { return Err(std::io::ErrorKind::InvalidInput.into()) }
+        self.at = to as u64;
+        Ok(self.at)
+    }
+}
+
+/// Leave packages on the data partition of a disk that is switched off; its next start installs them.
+fn put(disk: &str, debs: &[String]) -> Res<()> {
+    let mut f = fs::File::options().read(true).write(true).open(disk)?;
+    let mut head = vec![0; 34 * 512];
+    f.read_exact(&mut head)?;
+    let (_, parts) = gptlite::parse(&head).ok_or("the partition table is damaged")?;
+    let p = parts.iter().find(|p| p.name == gptlite::DATA_NAME).ok_or("there is no data partition")?;
+    let v = fatfs::FileSystem::new(Slice { f, first: p.first * 512, len: (p.last + 1 - p.first) * 512, at: 0 }, fatfs::FsOptions::new()).map_err(|_| "the data partition is still blank; start the computer once first")?;
+    {
+        let dir = v.root_dir().create_dir("packages")?.create_dir("new")?;
+        for d in debs {
+            let mut f = dir.create_file(Path::new(d).file_name().and_then(|n| n.to_str()).ok_or("bad file name")?)?;
+            f.truncate()?;
+            f.write_all(&fs::read(d)?)?;
+            f.flush()?;
+        }
+    }
+    Ok(v.unmount()?)
+}
+
 fn main() -> Res<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [how, disk, debs @ ..] = &args[..] { if how == "--put" { return put(disk, debs) } }
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let need = |k: &str| get(k).ok_or(format!("missing {k}"));
     let (kdir, out) = (PathBuf::from(need("--kernel")?), need("--out")?);

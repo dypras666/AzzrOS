@@ -1,0 +1,8 @@
+[package]
+name = "mkdeb"
+version = "0.1.0"
+edition = "2021"
+description = "Builds a Debian package without needing Debian"
+
+[dependencies]
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }

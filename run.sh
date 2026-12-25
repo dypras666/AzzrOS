@@ -1,9 +1,17 @@
 #!/bin/bash
 # Start the image in QEMU, on a copy that keeps its files between runs. Usage: ./run.sh [--reset]
+#        ./run.sh --install FILE.deb...   add programs; they are installed when it starts
 set -euo pipefail
 cd "$(dirname "$0")"
 img=build/amrbianos-vm.img disk=build/vm-disk.img
 [ -f "$img" ] || ./build.sh vm
+if [ "${1:-}" = --install ]; then
+  shift
+  [ -f "$disk" ] || { echo "start it once first, with ./run.sh" >&2; exit 1; }
+  if pgrep -f "qemu-system-aarch64 -name amrbianos " >/dev/null; then echo "it is running; shut it down first, or open the .deb file inside it" >&2; exit 1; fi
+  CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_LTO=off cargo run -q --release -p mkimage --target-dir target/tools -- --put "$disk" "$@"
+  set --
+fi
 if [ "${1:-}" = --reset ] || [ ! -f "$disk" ]; then cp "$img" "$disk"; truncate -s 2G "$disk"
 elif part() { dd if="$1" bs=1048576 skip=1 count=18 2>/dev/null; }; ! cmp -s <(part "$img") <(part "$disk"); then
   # A newer build: replace the system partition (1 to 19 MiB) and leave the files on the other one alone.

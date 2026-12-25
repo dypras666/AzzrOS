@@ -1,0 +1,13 @@
+[package]
+name = "deb"
+version = "0.1.0"
+edition = "2021"
+description = "Installs and removes Debian packages on AzzrOS"
+
+[dependencies]
+lzma-rust2 = { version = "0.15", default-features = false, features = ["std", "xz"] }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+ruzstd = "0.9"
+
+[dev-dependencies]
+mkdeb = { path = "../mkdeb" }

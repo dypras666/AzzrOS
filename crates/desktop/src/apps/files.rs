@@ -93,7 +93,7 @@ impl Files {
     fn activate(&mut self, cx: &mut Cx) {
         let Some(e) = self.sel.and_then(|i| self.list.get(i)) else { return };
         let p = self.dir.join(&e.name);
-        if e.dir { self.go(p, true) } else { cx.actions.push(Action::Open(AppKind::Editor, Some(p))) }
+        if e.dir { self.go(p, true) } else { cx.actions.push(Action::Open(crate::programs::opener(&p), Some(p))) }
     }
     fn result(&mut self, r: io::Result<()>, what: &'static str, cx: &mut Cx) { if let Err(e) = r { cx.toast(trf(what, e)) } self.reload() }
     fn answer(&mut self, cx: &mut Cx) {

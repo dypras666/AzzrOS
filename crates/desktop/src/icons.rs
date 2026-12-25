@@ -8,7 +8,13 @@ pub fn icon(kind: AppKind, size: i32) -> Rc<Canvas> {
     CACHE.with(|c| c.borrow_mut().entry((kind, size)).or_insert_with(|| Rc::new(draw(kind, size))).clone())
 }
 
+/// Icons that came with programs may have changed.
+pub fn forget() { CACHE.with_borrow_mut(|c| c.clear()) }
+
 fn draw(kind: AppKind, size: i32) -> Canvas {
+    if let AppKind::Ext(i) = kind {
+        if let Some(p) = crate::programs::get(i).and_then(|p| p.picture()) { return crate::png::scaled(&p, size) }
+    }
     let mut c = Canvas::new(size, size);
     let k = size as f32 / 100.0;
     let p = |v: f32| v * k;
@@ -61,6 +67,14 @@ fn draw(kind: AppKind, size: i32) -> Canvas {
                 c.circle(p(x), p(y), p(5.0), col);
             }
         }
+        AppKind::Packages => {
+            base(0xff8f7bd8, 0xff5b46a8);
+            c.rrect(r(24.0, 34.0, 52.0, 42.0), i(5.0), 0xffe9d9b8);
+            c.rrect(r(20.0, 24.0, 60.0, 16.0), i(4.0), 0xffd3b987);
+            c.rrect(r(43.0, 24.0, 14.0, 26.0), i(2.0), 0xffb08f58);
+        }
+        // Installed without a picture of its own.
+        AppKind::Ext(_) => { base(0xff6aa3a0, 0xff35696b); c.rrect(r(24.0, 26.0, 52.0, 48.0), i(6.0), W); c.rrect(r(24.0, 26.0, 52.0, 14.0), i(6.0), 0xffbfe0dd); }
         AppKind::About => { base(0xff4a6fae, 0xff283f6d); logo(&mut c, p(50.0), p(50.0), p(27.0), W); }
     }
     c

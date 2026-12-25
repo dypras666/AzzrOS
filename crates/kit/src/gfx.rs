@@ -271,7 +271,11 @@ impl Canvas {
     }
 
     /// Draw text with its baseline box starting at `y`; returns the advance width.
-    pub fn text(&mut self, x: i32, y: i32, font: Face, size: f32, c: Color, s: &str) -> i32 {
+    pub fn text(&mut self, x: i32, y: i32, font: Face, size: f32, c: Color, s: &str) -> i32 { self.text_slanted(x, y, font, size, c, s, 0.0) }
+
+    /// The same, leaning to the right: 0.2 looks like italics.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_slanted(&mut self, x: i32, y: i32, font: Face, size: f32, c: Color, s: &str, slant: f32) -> i32 {
         let clip = self.clip;
         FONTS.with(|f| {
             let mut f = f.borrow_mut();
@@ -284,6 +288,23 @@ impl Canvas {
                 let g = f.glyph(font, size, ch);
                 let (gx, gy) = (pen.round() as i32 + g.x, base + g.y);
                 pen += g.adv;
+                if slant != 0.0 {
+                    // Each row moves by a fraction of a pixel, shared between two neighbours.
+                    for yy in gy.max(clip.y)..(gy + g.h).min(clip.bottom()) {
+                        let shift = (base - yy) as f32 * slant;
+                        let (whole, part) = (shift.floor(), ((shift - shift.floor()) * 256.0) as u32);
+                        let row = &g.cov[((yy - gy) * g.w) as usize..((yy - gy + 1) * g.w) as usize];
+                        for i in 0..=g.w {
+                            let xx = gx + i + whole as i32;
+                            if xx < clip.x || xx >= clip.right() { continue }
+                            let at = |i: i32| if i >= 0 && i < g.w { row[i as usize] as u32 } else { 0 };
+                            let cov = (at(i) * (256 - part) + at(i - 1) * part) >> 8;
+                            let p = &mut self.px[(yy * self.w + xx) as usize];
+                            if cov > 0 { *p = over(*p, premul(c, cov)) }
+                        }
+                    }
+                    continue;
+                }
                 let v = rect(gx, gy, g.w, g.h).intersect(&clip);
                 if v.is_empty() { continue }
                 for yy in v.y..v.bottom() {
@@ -311,7 +332,7 @@ impl Canvas {
     }
 }
 
-#[cfg(test)]
+/// Whether the interface fonts can show a character.
 pub fn has_glyph(c: char) -> bool { FONTS.with(|f| f.borrow().faces[..2].iter().all(|f| f.lookup_glyph_index(c) != 0)) }
 
 /// Break into two lines at a space if it does not fit on one.
@@ -378,8 +399,8 @@ impl Fonts {
     fn load() -> Self {
         let f = |b: &[u8]| fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).expect("built-in font");
         Fonts {
-            faces: [f(include_bytes!("../../../assets/Inter-Regular.ttf")), f(include_bytes!("../../../assets/Inter-SemiBold.ttf")),
-                    f(include_bytes!("../../../assets/JetBrainsMono-Regular.ttf"))],
+            faces: [f(include_bytes!("../assets/Inter-Regular.ttf")), f(include_bytes!("../assets/Inter-SemiBold.ttf")),
+                    f(include_bytes!("../assets/JetBrainsMono-Regular.ttf"))],
             cache: HashMap::new(),
         }
     }

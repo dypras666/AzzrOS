@@ -1,0 +1,136 @@
+//! Installs a package that was opened, and lists the installed ones so that they can be removed.
+use crate::{app::*, gfx::*, icons, programs};
+use deb::{Control, Problem, System};
+use std::path::PathBuf;
+use std::thread::JoinHandle;
+
+enum Job { Install(JoinHandle<Result<Control, Problem>>), Remove(String, JoinHandle<Result<(), Problem>>) }
+
+pub struct Packages {
+    /// The package that was opened, and what it says about itself.
+    offer: Option<(PathBuf, Control, bool)>, error: Option<String>, list: Vec<Control>, asked: Option<usize>, job: Option<Job>, scroll: i32, w: i32, h: i32,
+}
+
+const ROW: i32 = 58;
+
+fn system() -> System { System::new(programs::root(), env!("CARGO_PKG_VERSION")) }
+
+fn explain(p: &Problem) -> String {
+    match p {
+        Problem::Io(e) => trf("Paket ini tidak bisa dipakai: {}", e),
+        Problem::Architecture(a) => trf("Paket ini dibuat untuk prosesor {}.", a),
+        Problem::Needs(d) => trf("Paket ini membutuhkan {}, yang tidak ada di AzzrOS.", d),
+        Problem::Taken { path, .. } => trf("Paket ini ingin mengganti berkas milik yang lain: /{}", path),
+        Problem::NeededBy(p) => trf("Masih dibutuhkan oleh {}.", p),
+        Problem::NotInstalled(p) => trf("{} tidak terpasang.", p),
+    }
+}
+
+impl Packages {
+    pub fn new(path: Option<PathBuf>) -> Self {
+        let mut p = Packages { offer: None, error: None, list: system().installed(), asked: None, job: None, scroll: 0, w: 520, h: 400 };
+        if let Some(f) = path {
+            match deb::info(&f) {
+                Ok((c, scripts)) => { if let Err(e) = system().check(&c) { p.error = Some(explain(&e)) } p.offer = Some((f, c, scripts)) }
+                Err(e) => p.error = Some(explain(&Problem::Io(e))),
+            }
+        }
+        p
+    }
+    fn buttons(&self) -> (Rect, Rect) { (rect(self.w - 252, self.h - 48, 108, 32), rect(self.w - 132, self.h - 48, 112, 32)) }
+    fn row(&self, i: usize) -> Rect { rect(12, 12 + i as i32 * ROW - self.scroll, self.w - 24, ROW - 6) }
+    fn row_button(&self, i: usize) -> Rect { let r = self.row(i); rect(r.right() - 112, r.y + 11, 100, 30) }
+    fn install(&mut self) {
+        if self.job.is_some() || self.error.is_some() { return }
+        if let Some((f, ..)) = &self.offer { let f = f.clone(); self.job = Some(Job::Install(std::thread::spawn(move || system().install(&f, false)))) }
+    }
+    fn remove(&mut self, i: usize) {
+        if self.job.is_some() { return }
+        // The first click asks, the second one does it.
+        if self.asked != Some(i) { self.asked = Some(i); return }
+        self.asked = None;
+        if let Some(c) = self.list.get(i) { let n = c.name().to_string(); self.job = Some(Job::Remove(n.clone(), std::thread::spawn(move || system().remove(&n, false)))) }
+    }
+    fn finish(&mut self, cx: &mut Cx) -> bool {
+        if !self.job.as_ref().is_some_and(|j| match j { Job::Install(j) => j.is_finished(), Job::Remove(_, j) => j.is_finished() }) { return false }
+        match self.job.take() {
+            Some(Job::Install(j)) => match j.join() {
+                Ok(Ok(c)) => { cx.toast(trf("{} sudah terpasang.", c.name())); self.offer = None }
+                Ok(Err(e)) => self.error = Some(explain(&e)),
+                Err(_) => {}
+            },
+            Some(Job::Remove(n, j)) => match j.join() { Ok(Ok(())) => cx.toast(trf("{} sudah dihapus.", n)), Ok(Err(e)) => cx.toast(explain(&e)), Err(_) => {} },
+            None => {}
+        }
+        self.list = system().installed();
+        self.scroll = 0;
+        true
+    }
+}
+
+impl App for Packages {
+    fn title(&self) -> String { if self.offer.is_some() { tr("Pasang Program").into() } else { tr("Program Terpasang").into() } }
+    fn draw(&mut self, c: &mut Canvas) {
+        let t = theme();
+        c.fill(c.bounds(), t.panel);
+        if let Some((_, p, scripts)) = &self.offer {
+            c.blit(&icons::icon(AppKind::Packages, 72), 24, 22);
+            c.text_in(rect(112, 24, c.w - 130, 28), Face::Bold, 19.0, t.text, p.name());
+            let old = self.list.iter().find(|o| o.name() == p.name());
+            let v = match old { Some(o) if o.version() != p.version() => format!("{} → {}", o.version(), p.version()), _ => p.version().to_string() };
+            c.text_in(rect(112, 52, c.w - 130, 20), Face::Ui, 13.0, t.dim, &trf("Versi {}", v));
+            c.text_in(rect(112, 72, c.w - 130, 20), Face::Ui, 13.0, t.dim, &human(p.size()));
+            let (a, b) = two_lines(Face::Ui, 14.0, p.summary(), c.w - 48);
+            c.text_in(rect(24, 112, c.w - 48, 20), Face::Ui, 14.0, t.text, &a);
+            c.text_in(rect(24, 132, c.w - 48, 20), Face::Ui, 14.0, t.text, &b);
+            c.text_in(rect(24, 164, c.w - 48, 20), Face::Ui, 12.0, t.dim, &trf("Pembuat: {}", p.get("Maintainer")));
+            let mut y = 192;
+            let mut note = |c: &mut Canvas, col, s: &str| { let (a, b) = two_lines(Face::Ui, 13.0, s, c.w - 48); for l in [a, b] { if !l.is_empty() { c.text_in(rect(24, y, c.w - 48, 20), Face::Ui, 13.0, col, &l); y += 20 } } y += 6 };
+            if let Some(e) = &self.error { note(c, 0xffd9484d, e) } else {
+                note(c, t.dim, tr("Program dari paket bisa membaca dan mengubah berkas Anda. Pasang hanya dari sumber yang Anda percaya."));
+                if *scripts { note(c, t.dim, tr("Skrip pemasangan di dalam paket ini tidak dijalankan.")) }
+            }
+            let (no, yes) = self.buttons();
+            if self.job.is_some() { c.text_in(rect(24, no.y, 200, 32), Face::Ui, 13.0, t.dim, tr("Sedang memasang…")) }
+            else {
+                button(c, no, tr(if self.error.is_some() { "Tutup" } else { "Batal" }), false);
+                if self.error.is_none() { button(c, yes, tr(if old.is_some() { "Perbarui" } else { "Pasang" }), true) }
+            }
+            return;
+        }
+        if let Some(e) = &self.error { let (a, b) = two_lines(Face::Ui, 14.0, e, c.w - 40); c.text_center(rect(0, c.h / 2 - 22, c.w, 22), Face::Ui, 14.0, t.text, &a); c.text_center(rect(0, c.h / 2, c.w, 22), Face::Ui, 14.0, t.text, &b); return }
+        if self.list.is_empty() {
+            c.text_center(rect(0, c.h / 2 - 22, c.w, 22), Face::Ui, 14.0, t.text, tr("Belum ada program tambahan."));
+            c.text_center(rect(0, c.h / 2 + 2, c.w, 22), Face::Ui, 13.0, t.dim, tr("Buka berkas .deb dari Berkas untuk memasangnya."));
+        }
+        for (i, p) in self.list.iter().enumerate() {
+            let r = self.row(i);
+            c.rrect(r, 9, t.bg);
+            c.rrect_outline(r, 9, 1.0, t.line);
+            let w = r.w - 140;
+            c.text_in(rect(r.x + 14, r.y + 6, w, 20), Face::Bold, 14.0, t.text, &format!("{} {}", p.name(), p.version()));
+            c.text_in(rect(r.x + 14, r.y + 27, w, 18), Face::Ui, 12.0, t.dim, &format!("{}  ·  {}", human(p.size()), p.summary()));
+            button(c, self.row_button(i), tr(if self.asked == Some(i) { "Yakin?" } else { "Hapus" }), self.asked == Some(i));
+        }
+    }
+    fn event(&mut self, e: Event, cx: &mut Cx) -> bool {
+        match e {
+            Event::Down { x, y, .. } if self.offer.is_some() => {
+                let (no, yes) = self.buttons();
+                if self.job.is_some() { return false }
+                if no.contains(x, y) { cx.close() } else if yes.contains(x, y) { self.install() }
+                true
+            }
+            Event::Down { x, y, .. } if self.error.is_none() => { match (0..self.list.len()).find(|i| self.row_button(*i).contains(x, y)) { Some(i) => self.remove(i), None => self.asked = None } true }
+            Event::Wheel { dy, .. } => { self.scroll = (self.scroll - dy * 48).clamp(0, (self.list.len() as i32 * ROW + 18 - self.h).max(0)); true }
+            Event::Key { key: Key::Enter, .. } if self.offer.is_some() => { self.install(); true }
+            Event::Key { key: Key::Esc, .. } if self.job.is_none() => { cx.close(); true }
+            _ => false,
+        }
+    }
+    fn resized(&mut self, w: i32, h: i32) { (self.w, self.h) = (w, h) }
+    fn busy(&self) -> bool { self.job.is_some() }
+    fn idle(&mut self, cx: &mut Cx) -> bool { self.finish(cx) }
+    /// Half a package is worse than waiting a second.
+    fn may_close(&mut self) -> bool { self.job.is_none() }
+}

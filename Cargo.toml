@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg"]
+members = ["crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg", "crates/kit", "crates/deb", "crates/mkdeb"]
 exclude = ["crates/loader", "upstream"]
 
 [profile.release]
@@ -12,6 +12,8 @@ strip = true
 
 # The compositor is a software renderer: speed matters more than a few KB there.
 [profile.release.package.desktop]
+opt-level = 3
+[profile.release.package.azzros-kit]
 opt-level = 3
 [profile.release.package.fontdue]
 opt-level = 3

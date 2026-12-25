@@ -7,6 +7,8 @@ A small desktop operating system for ARM64 computers. The kernel is Armbian's; e
 | Boot program | UEFI, unpacks the kernel, falls back if an updated kernel fails | `crates/loader` |
 | System | init, drivers, network, shell and 45 tools in one static program | `crates/os` |
 | Desktop | Compositor, dock, menu bar, search, 7 programs. No X11, Wayland or GTK | `crates/desktop` |
+| Program windows | What a program from a package draws with, and how it talks to the desktop | `crates/kit` |
+| Program packages | Reading, installing and making `.deb` files | `crates/deb`, `crates/mkdeb` |
 | Kernel packages | Signature check, unpacking, choice of drivers | `crates/kpkg` |
 | Image builder | GPT, FAT, initrd | `crates/mkimage`, `crates/gptlite` |
 
@@ -36,6 +38,18 @@ The desktop takes on the size of the QEMU window, full screen included.
 Indonesian (the default), English, Malay, Spanish, French and German, under Settings > Language. The command-line tools speak English only.
 Translations live in `crates/desktop/src/lang.rs`. The tests fail when a text is missing, has a letter the fonts lack, or does not fit its button.
 The fonts hold Latin letters only, so Arabic, Chinese and the like would need another font first.
+
+## Programs from packages
+
+Every program has a repository of its own and comes as a Debian package (`.deb`, `arm64`). Open the file in the file manager, or use the terminal:
+
+```bash
+dpkg -i FILE.deb    # install or update; -r NAME removes, -l lists, -L NAME shows the files
+```
+
+From this computer, with the virtual machine switched off: `./run.sh --install FILE.deb`. Packages are kept in `/data/packages` and unpacked at every start, so a new system image does not remove them.
+
+A program is one static executable, a `.desktop` file in `/usr/share/applications` and a PNG icon in `/usr/share/icons/hicolor/256x256/apps`. Its package needs `Depends: azzros (>= 0.1.0)`. `crates/mkdeb` makes the package. Lembar, the spreadsheet, is an example.
 
 ## Kernel updates
 
@@ -82,5 +96,5 @@ python3 tests/vm.py dir kernel  # kernel update, fallback and rollback; download
 
 ## Licence
 
-The kernel is GPL-2.0; if you pass an image on, pass on its source too. The Inter and JetBrains Mono fonts are under the OFL (`assets/`).
+The kernel is GPL-2.0; if you pass an image on, pass on its source too. The Inter and JetBrains Mono fonts are under the OFL (`crates/kit/assets/`).
 Icons, logo and wallpapers were made for this project. It contains no Apple assets and no Armbian logo.
