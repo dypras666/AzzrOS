@@ -1,0 +1,118 @@
+use crate::{app::*, gfx::*, wallpaper};
+
+#[derive(Default)]
+pub struct SettingsApp { page: usize, thumbs: Vec<Canvas>, net: Vec<(String, String)> }
+const PAGES: [&str; 4] = ["Tampilan", "Latar Belakang", "Waktu", "Jaringan"];
+const SIDE: i32 = 176;
+
+fn seg(i: i32) -> Rect { rect(SIDE + 28 + i * 140, 74, 128, 34) }
+fn swatch(i: i32) -> Rect { rect(SIDE + 28 + i * 44, 172, 30, 30) }
+fn thumb(i: i32) -> Rect { rect(SIDE + 28 + (i % 2) * 200, 70 + (i / 2) * 150, 184, 115) }
+fn step(i: i32) -> Rect { rect(SIDE + 28 + i * 152, 80, 40, 34) }
+
+/// Interface names and IPv4 addresses.
+fn addresses() -> Vec<(String, String)> {
+    let mut out = vec![];
+    unsafe {
+        let mut p: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut p) != 0 { return out }
+        let mut q = p;
+        while !q.is_null() {
+            let a = &*q;
+            if !a.ifa_addr.is_null() && (*a.ifa_addr).sa_family as i32 == libc::AF_INET && a.ifa_flags & libc::IFF_LOOPBACK as u32 == 0 {
+                let ip = u32::from_be((*(a.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr);
+                out.push((std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy().into_owned(), std::net::Ipv4Addr::from(ip).to_string()));
+            }
+            q = a.ifa_next;
+        }
+        libc::freeifaddrs(p);
+    }
+    out
+}
+
+impl App for SettingsApp {
+    fn title(&self) -> String { PAGES[self.page].into() }
+    fn draw(&mut self, c: &mut Canvas) {
+        let t = theme();
+        let s = CURRENT.with(|s| s.borrow().clone());
+        c.fill(rect(0, 0, SIDE, c.h), t.panel);
+        c.fill(rect(SIDE, 0, 1, c.h), t.line);
+        for (i, p) in PAGES.iter().enumerate() {
+            let r = rect(10, 12 + i as i32 * 34, SIDE - 20, 30);
+            let on = i == self.page;
+            if on { c.rrect(r, 7, t.accent) }
+            c.text_in(rect(r.x + 12, r.y, r.w - 16, r.h), Face::Ui, 13.0, if on { 0xffffffff } else { t.text }, p);
+        }
+        let x = SIDE + 28;
+        c.text(x, 20, Face::Bold, 19.0, t.text, PAGES[self.page]);
+        match self.page {
+            0 => {
+                button(c, seg(0), "Terang", !s.dark);
+                button(c, seg(1), "Gelap", s.dark);
+                c.text(x, 138, Face::Ui, 13.0, t.dim, "Warna aksen");
+                for (i, a) in ACCENTS.iter().enumerate() {
+                    let r = swatch(i as i32);
+                    c.rrect(r, 15, *a);
+                    if i == s.accent { c.rrect_outline(r.inset(-4), 19, 2.0, *a) }
+                }
+            }
+            1 => {
+                if self.thumbs.is_empty() { self.thumbs = (0..wallpaper::NAMES.len()).map(|i| wallpaper::draw(i, 184, 115)).collect() }
+                for (i, th) in self.thumbs.iter().enumerate() {
+                    let r = thumb(i as i32);
+                    c.blit_rounded(th, r.x, r.y, 9);
+                    if i == s.wallpaper { c.rrect_outline(r.inset(-4), 12, 2.5, t.accent) }
+                    c.text_center(rect(r.x, r.bottom() + 6, r.w, 18), Face::Ui, 12.0, t.text, wallpaper::NAMES[i]);
+                }
+            }
+            2 => {
+                button(c, step(0), "−", false);
+                button(c, step(1), "+", false);
+                c.text_center(rect(step(0).right(), 80, 112, 34), Face::Bold, 15.0, t.text, &format!("UTC{:+}", s.utc_offset));
+                c.text(x, 132, Face::Ui, 13.0, t.dim, "WIB +7, WITA +8, WIT +9");
+            }
+            _ => {
+                if self.net.is_empty() { c.text(x, 74, Face::Ui, 13.0, t.dim, "Belum tersambung. Colokkan kabel LAN."); }
+                for (i, (n, a)) in self.net.iter().enumerate() {
+                    let r = rect(x, 70 + i as i32 * 52, (c.w - x - 28).max(100), 44);
+                    c.rrect(r, 8, t.panel);
+                    c.circle(r.x as f32 + 18.0, r.y as f32 + 22.0, 4.5, 0xff4fbf5a);
+                    c.text_in(rect(r.x + 34, r.y, 120, r.h), Face::Bold, 13.0, t.text, n);
+                    c.text_in(rect(r.x + 160, r.y, r.w - 170, r.h), Face::Mono, 13.0, t.dim, a);
+                }
+            }
+        }
+    }
+    fn event(&mut self, e: Event, cx: &mut Cx) -> bool {
+        let Event::Down { x, y, .. } = e else { return false };
+        if x < SIDE {
+            let i = (y - 12).div_euclid(34);
+            if (0..PAGES.len() as i32).contains(&i) { self.page = i as usize; self.net = addresses() }
+            return true;
+        }
+        let old = cx.settings.clone();
+        let pick = |n: i32, f: fn(i32) -> Rect| (0..n).find(|i| f(*i).contains(x, y));
+        match self.page {
+            0 => {
+                if let Some(i) = pick(2, seg) { cx.settings.dark = i == 1 }
+                if let Some(i) = pick(ACCENTS.len() as i32, swatch) { cx.settings.accent = i as usize }
+            }
+            1 => if let Some(i) = pick(wallpaper::NAMES.len() as i32, thumb) { cx.settings.wallpaper = i as usize },
+            2 => if let Some(i) = pick(2, step) { cx.settings.utc_offset = (cx.settings.utc_offset + 2 * i - 1).clamp(-12, 14) },
+            _ => {}
+        }
+        if *cx.settings != old { remember(cx.settings); cx.actions.push(Action::SettingsChanged) }
+        true
+    }
+    fn tick(&mut self) -> bool {
+        if self.page != 3 { return false }
+        let n = addresses();
+        let ch = n != self.net;
+        self.net = n;
+        ch
+    }
+}
+
+// `draw` has no access to the live settings, so keep the last known copy.
+thread_local!(static CURRENT: std::cell::RefCell<Settings> = std::cell::RefCell::new(Settings::load()));
+fn remember(s: &Settings) { CURRENT.with(|c| *c.borrow_mut() = s.clone()) }

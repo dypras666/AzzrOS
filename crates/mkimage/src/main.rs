@@ -1,0 +1,113 @@
+//! Puts the kernel, drivers, userland and boot program together into a disk image.
+use kpkg::drivers::{Cpio, Tree};
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::fs;
+use std::io::{Cursor, Read, Write};
+use std::path::{Path, PathBuf};
+
+type Res<T> = Result<T, Box<dyn Error>>;
+
+fn read_tree(root: &Path) -> Res<(PathBuf, Tree)> {
+    let mods = root.join("lib/modules");
+    let root = fs::read_dir(&mods).map_err(|e| format!("{}: {e}", mods.display()))?.flatten().map(|e| e.path()).find(|p| p.join("modules.dep").exists()).ok_or("no modules.dep in the kernel package")?;
+    let tree = Tree::parse(&fs::read_to_string(root.join("modules.dep"))?, &fs::read_to_string(root.join("modules.alias"))?).ok_or("bad modules.dep")?;
+    Ok((root, tree))
+}
+
+fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64, profile: &str) -> Res<Vec<u8>> {
+    let mut c = Cpio::new(now as u32);
+    for d in ["bin", "dev", "etc", "home", "data", "lib", "lib/modules", "proc", "run", "sys", "tmp"] { c.add(d, 0o40755, (0, 0), b"") }
+    // Without a console node the kernel gives PID 1 no way to report anything.
+    c.add("dev/console", 0o20600, (5, 1), b"");
+    c.add("dev/null", 0o20666, (1, 3), b"");
+    c.add("bin/amros", 0o100755, (0, 0), amros);
+    c.add("init", 0o120777, (0, 0), b"/bin/amros");
+    c.add("etc/build-time", 0o100644, (0, 0), format!("{now}\n").as_bytes());
+    c.add("etc/os-release", 0o100644, (0, 0), format!("NAME=amrbianos\nID=amrbianos\nVERSION_ID={}\n", env!("CARGO_PKG_VERSION")).as_bytes());
+    // A kernel update picks its drivers by the same rules as this image.
+    c.add("etc/profile", 0o100644, (0, 0), profile.as_bytes());
+    t.pack(mods, &mut c, |p| fs::read(root.join(p)).map_err(|e| format!("{p}: {e}")))?;
+    Ok(c.finish())
+}
+
+fn squeeze(d: &[u8]) -> Res<Vec<u8>> {
+    let mut e = zstd::Encoder::new(vec![], 19)?;
+    e.include_checksum(true)?;
+    e.set_pledged_src_size(Some(d.len() as u64))?;
+    e.write_all(d)?;
+    Ok(e.finish()?)
+}
+
+fn guid() -> Res<[u8; 16]> {
+    let mut g = [0; 16];
+    fs::File::open("/dev/urandom")?.read_exact(&mut g)?;
+    g[7] = g[7] & 0x0f | 0x40;
+    g[8] = g[8] & 0x3f | 0x80;
+    Ok(g)
+}
+
+fn boot_volume(files: &[(&str, &[u8])]) -> Res<Vec<u8>> {
+    let size: usize = files.iter().map(|f| f.1.len()).sum();
+    // Some room is left for replacing the kernel later.
+    let mut img = Cursor::new(vec![0u8; ((size + size / 8 + (3 << 20)) >> 20) << 20]);
+    fatfs::format_volume(&mut img, fatfs::FormatVolumeOptions::new().volume_label(*b"AMR-BOOT   "))?;
+    {
+        let v = fatfs::FileSystem::new(&mut img, fatfs::FsOptions::new())?;
+        for (path, data) in files {
+            let mut d = v.root_dir();
+            let (dirs, name) = path.rsplit_once('/').ok_or("path without a directory")?;
+            for p in dirs.split('/') { d = d.create_dir(p)? }
+            let mut f = d.create_file(name)?;
+            f.write_all(data)?;
+            f.flush()?;
+        }
+        v.unmount()?;
+    }
+    Ok(img.into_inner())
+}
+
+fn main() -> Res<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+    let need = |k: &str| get(k).ok_or(format!("missing {k}"));
+    let (kdir, out) = (PathBuf::from(need("--kernel")?), need("--out")?);
+    let board = match get("--profile").as_deref() { None | Some("vm") => false, Some("sbc") => true, Some(p) => return Err(format!("unknown profile {p}").into()) };
+    let cmdline = get("--cmdline").unwrap_or_else(|| "quiet loglevel=3 console=tty0 vt.global_cursor_default=0 panic=10".into());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+
+    let (root, tree) = read_tree(&kdir)?;
+    let (mods, missing) = tree.choose(board);
+    if !missing.is_empty() { eprintln!("note: not modules of this kernel (built in, or absent): {}", missing.join(", ")) }
+    let vmlinuz = fs::read_dir(kdir.join("boot"))?.flatten().map(|e| e.path()).find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("vmlinuz-"))).ok_or("no vmlinuz in the kernel package")?;
+    let kernel = fs::read(vmlinuz)?;
+    let (amros, loader) = (fs::read(need("--amros")?)?, fs::read(need("--loader")?)?);
+    let cpio = initrd(&root, &tree, &mods, &amros, now, if board { "sbc" } else { "vm" })?;
+    let (k, i) = std::thread::scope(|s| { let k = s.spawn(|| squeeze(&kernel).map_err(|e| e.to_string())); let i = squeeze(&cpio); (k.join(), i) });
+    let mut packed = (kernel.len() as u64).to_le_bytes().to_vec();
+    packed.extend(k.map_err(|_| "compression failed")??);
+    let ird = i?;
+    let esp = boot_volume(&[("EFI/BOOT/BOOTAA64.EFI", &loader), ("amr/kernel.zst", &packed), ("amr/initrd.zst", &ird), ("amr/cmdline.txt", cmdline.as_bytes())])?;
+
+    // Boards keep their boot firmware in the first 16 MB, so partitions start after it there.
+    let first = if board { 32768 } else { 2048u64 };
+    let data = first + esp.len() as u64 / 512;
+    let end = data + 4096; // a blank 2 MB that the first start grows over the whole disk
+    let sectors = end + 2048;
+    let parts = [
+        gptlite::Part { kind: gptlite::ESP, guid: guid()?, first, last: data - 1, attrs: 0, name: "amr-boot".into() },
+        gptlite::Part { kind: gptlite::BASIC, guid: guid()?, first: data, last: end - 1, attrs: 0, name: gptlite::DATA_NAME.into() },
+    ];
+    let (head, tail) = gptlite::build(sectors, guid()?, &parts);
+    let mut img = vec![0u8; (sectors * 512) as usize];
+    img[..head.len()].copy_from_slice(&head);
+    img[(first * 512) as usize..][..esp.len()].copy_from_slice(&esp);
+    let n = img.len();
+    img[n - tail.len()..].copy_from_slice(&tail);
+    fs::write(&out, &img)?;
+
+    let mb = |n: usize| n as f64 / 1048576.0;
+    println!("boot program {:.2} MB\nkernel       {:.2} MB (unpacked {:.1})\ninitrd       {:.2} MB (unpacked {:.1}: userland and desktop {:.2}, {} drivers)\nimage        {:.2} MB  {out}",
+        mb(loader.len()), mb(packed.len()), mb(kernel.len()), mb(ird.len()), mb(cpio.len()), mb(amros.len()), mods.len(), mb(n));
+    Ok(())
+}

@@ -1,0 +1,16 @@
+[package]
+name = "os"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "amros"
+path = "src/main.rs"
+
+[dependencies]
+desktop = { path = "../desktop" }
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fatfs = { version = "0.3", default-features = false, features = ["std", "alloc"] }
+gptlite = { path = "../gptlite" }

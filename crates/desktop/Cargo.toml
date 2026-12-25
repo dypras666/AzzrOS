@@ -1,0 +1,12 @@
+[package]
+name = "desktop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+fontdue = { version = "0.9.3", default-features = false, features = ["hashbrown"] }
+libc = "0.2"
+vte = "0.15"
+
+[dev-dependencies]
+png = "0.17"

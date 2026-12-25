@@ -1,0 +1,19 @@
+[package]
+name = "loader"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ruzstd = { version = "0.9", default-features = false }
+uefi = { version = "0.42", features = ["alloc", "global_allocator", "panic_handler", "logger"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+# Decompressing the kernel is the only thing here that takes time.
+[profile.release.package.ruzstd]
+opt-level = 3
+
+[workspace]

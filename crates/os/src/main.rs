@@ -1,0 +1,20 @@
+//! One static program that is the whole of userland: started as PID 1 it is init, and otherwise
+//! the name it was called by picks a tool.
+#[cfg(target_os = "linux")] mod disk;
+#[cfg(target_os = "linux")] mod init;
+#[cfg(target_os = "linux")] mod modules;
+#[cfg(target_os = "linux")] mod net;
+mod dhcp;
+mod glob;
+mod sh;
+mod tools;
+
+fn main() {
+    let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+    #[cfg(target_os = "linux")]
+    if std::process::id() == 1 { init::run() }
+    let base = args.first().map_or("", |a| a.rsplit('/').next().unwrap_or("")).trim_start_matches('-').to_string();
+    // "amros ls -l" works as well as "ls -l".
+    let (name, rest) = if base == "amros" { (args.get(1).cloned().unwrap_or_else(|| "help".into()), args.get(2..).unwrap_or(&[])) } else { (base, &args[1..]) };
+    std::process::exit(tools::run(&name, rest));
+}

@@ -1,0 +1,22 @@
+pub mod calc; mod about; mod editor; mod files; mod monitor; mod settings; pub mod terminal;
+use crate::app::*;
+use std::path::PathBuf;
+
+pub fn default_size(k: AppKind) -> (i32, i32) {
+    match k {
+        AppKind::Files => (780, 460), AppKind::Terminal => (740, 440), AppKind::Editor => (720, 500), AppKind::Calc => (264, 372),
+        AppKind::Monitor => (640, 460), AppKind::Settings => (640, 440), AppKind::About => (420, 330),
+    }
+}
+
+pub fn create(k: AppKind, path: Option<PathBuf>) -> Result<Box<dyn App>, String> {
+    Ok(match k {
+        AppKind::Files => Box::new(files::Files::new(path)),
+        AppKind::Terminal => Box::new(terminal::Terminal::new().map_err(|e| format!("Terminal gagal dibuka: {e}"))?),
+        AppKind::Editor => Box::new(editor::Editor::open(path)?),
+        AppKind::Calc => Box::<calc::Calc>::default(),
+        AppKind::Monitor => Box::new(monitor::Monitor::new()),
+        AppKind::Settings => Box::new(settings::SettingsApp::default()),
+        AppKind::About => Box::new(about::About),
+    })
+}

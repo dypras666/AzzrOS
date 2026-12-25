@@ -1,0 +1,169 @@
+//! Drives the desktop without a screen; set SHOTS=dir to keep pictures of it.
+use desktop::{app::*, gfx::Canvas, wm::*};
+use std::time::{Duration, Instant};
+
+fn settle(d: &mut Desktop) {
+    let end = Instant::now() + Duration::from_millis(400);
+    while Instant::now() < end {
+        for (id, _) in d.fds() { d.readable(id) }
+        d.tick();
+        d.render();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+fn shot(c: &Canvas, name: &str) {
+    let Ok(dir) = std::env::var("SHOTS") else { return };
+    let f = std::fs::File::create(format!("{dir}/{name}.png")).unwrap();
+    let mut e = png::Encoder::new(f, c.w as u32, c.h as u32);
+    e.set_color(png::ColorType::Rgb);
+    let data: Vec<u8> = c.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
+    e.write_header().unwrap().write_image_data(&data).unwrap();
+}
+fn click(d: &mut Desktop, x: i32, y: i32) { d.pointer(x, y); d.button(true, false); d.button(false, false) }
+fn keys(d: &mut Desktop, s: &str) { for c in s.chars() { d.key(if c == '\n' { Key::Enter } else { Key::Char(c) }) } }
+fn cmd(d: &mut Desktop, k: Key) { d.set_mods(Mods { cmd: true, ..Default::default() }); d.key(k); d.set_mods(Mods::default()) }
+
+/// Partial redraws must give exactly what a full redraw gives.
+fn assert_damage_is_complete(d: &mut Desktop, what: &str) {
+    let part = d.frame.px.clone();
+    d.redraw_all();
+    d.render();
+    let bad = part.iter().zip(&d.frame.px).filter(|(a, b)| a != b).count();
+    assert_eq!(bad, 0, "{what}: {bad} pixels were left stale");
+}
+
+#[test]
+fn a_session() {
+    let home = std::env::temp_dir().join(format!("amr-home-{}", std::process::id()));
+    std::fs::create_dir_all(home.join("Dokumen")).unwrap();
+    std::fs::create_dir_all(home.join("Unduhan")).unwrap();
+    std::fs::write(home.join("Dokumen/catatan.txt"), "Belanja\n- kopi\n- beras").unwrap();
+    std::fs::write(home.join("baca-saya.txt"), "halo").unwrap();
+    std::env::set_var("HOME", &home);
+
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    settle(&mut d);
+    shot(&d.frame, "1-desktop");
+
+    d.open(AppKind::Files, None);
+    settle(&mut d);
+    d.open(AppKind::Terminal, None);
+    settle(&mut d);
+    keys(&mut d, "echo halo dunia\n");
+    settle(&mut d);
+    d.pointer(640, 760);
+    settle(&mut d);
+    shot(&d.frame, "2-windows");
+    assert_damage_is_complete(&mut d, "windows");
+    d.pointer(400, 300);
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "dock left");
+
+    // Type into a new document, try to close it, save it under a name.
+    d.open(AppKind::Editor, None);
+    settle(&mut d);
+    keys(&mut d, "Halo dari editor\nbaris dua");
+    cmd(&mut d, Key::Char('w'));
+    settle(&mut d);
+    shot(&d.frame, "3-editor-close");
+    d.key(Key::Enter);
+    d.key(Key::Enter);
+    settle(&mut d);
+    assert_eq!(std::fs::read_to_string(home.join("Dokumen/Tanpa Judul.txt")).unwrap(), "Halo dari editor\nbaris dua");
+
+    cmd(&mut d, Key::Char(' '));
+    keys(&mut d, "ca");
+    settle(&mut d);
+    shot(&d.frame, "4-launcher");
+    d.key(Key::Esc);
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "launcher closed");
+
+    click(&mut d, 27, 10);
+    d.pointer(60, 70);
+    settle(&mut d);
+    shot(&d.frame, "5-menu");
+    d.key(Key::Esc);
+
+    d.open(AppKind::Calc, None);
+    keys(&mut d, "12*(3+4)\n");
+    d.open(AppKind::Monitor, None);
+    d.open(AppKind::Settings, None);
+    settle(&mut d);
+    // The settings window is centred in front: choose "Gelap".
+    let (x, y) = d.front_origin().unwrap();
+    click(&mut d, x + 176 + 28 + 200, y + 38 + 90);
+    d.open(AppKind::About, None);
+    settle(&mut d);
+    shot(&d.frame, "6-dark");
+    assert_damage_is_complete(&mut d, "dark");
+    assert!(Settings::load().dark, "the choice is kept");
+
+    // Slide windows about, tile, minimise, and check nothing is left behind.
+    let (x, y) = d.front_origin().unwrap();
+    d.pointer(x + 200, y + 12);
+    d.button(true, false);
+    for i in 0..40 { d.pointer(x + 200 + i * 9, y + 12 + i * 3); d.render(); }
+    d.button(false, false);
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "moved");
+    cmd(&mut d, Key::Char('m'));
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "minimised");
+    for _ in 0..12 { cmd(&mut d, Key::Char('q')) }
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "all closed");
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn screen_changes_size() {
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    d.open(AppKind::Calc, None);
+    d.open(AppKind::About, None);
+    settle(&mut d);
+    let (x, y) = d.front_origin().unwrap();
+    let green = |d: &mut Desktop, x, y| click(d, x + 60, y + 19);
+    green(&mut d, x, y);
+    settle(&mut d);
+    assert_eq!(d.front_rect().unwrap(), desktop::gfx::rect(0, BAR_H, 1280, 800 - BAR_H));
+    for (w, h) in [(1728, 1116), (800, 600), (1470, 956)] {
+        d.resize(w, h);
+        settle(&mut d);
+        assert_eq!((d.frame.w, d.frame.h), (w, h));
+        assert_eq!(d.front_rect().unwrap(), desktop::gfx::rect(0, BAR_H, w, h - BAR_H), "a zoomed window follows the screen");
+        assert_damage_is_complete(&mut d, "resized");
+    }
+    shot(&d.frame, "7-resized");
+    // A zoomed window can be made smaller from its edge.
+    d.pointer(1470 - 7, 400);
+    d.button(true, false);
+    d.pointer(1000, 400);
+    d.button(false, false);
+    settle(&mut d);
+    assert_eq!(d.front_rect().unwrap().w, 1470 - 463);
+    assert_damage_is_complete(&mut d, "zoomed window resized");
+    // Windows that would be off a smaller screen are brought back.
+    d.resize(640, 480);
+    settle(&mut d);
+    let r = d.front_rect().unwrap();
+    assert!(r.x >= 0 && r.right() <= 640 && r.bottom() <= 480);
+}
+
+#[test]
+fn frame_time() {
+    let mut d = Desktop::new(1920, 1080, Settings::default());
+    d.open(AppKind::Files, None);
+    d.open(AppKind::About, None);
+    settle(&mut d);
+    let t = Instant::now();
+    for _ in 0..60 { d.redraw_all(); d.render(); }
+    println!("full 1080p frame: {:?}", t.elapsed() / 60);
+    let (x, y) = d.front_origin().unwrap();
+    d.pointer(x + 200, y + 12);
+    d.button(true, false);
+    let t = Instant::now();
+    for i in 0..60 { d.pointer(x + 200 + i, y + 12); d.render(); }
+    println!("moving a window: {:?}", t.elapsed() / 60);
+}

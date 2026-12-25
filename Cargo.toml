@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg"]
+exclude = ["crates/loader", "upstream"]
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The compositor is a software renderer: speed matters more than a few KB there.
+[profile.release.package.desktop]
+opt-level = 3
+[profile.release.package.fontdue]
+opt-level = 3
+[profile.dev.package."*"]
+opt-level = 2
+[profile.dev]
+opt-level = 1

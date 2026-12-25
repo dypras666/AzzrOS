@@ -1,0 +1,27 @@
+#!/bin/bash
+# Start the image in QEMU, on a copy that keeps its files between runs. Usage: ./run.sh [--reset]
+set -euo pipefail
+cd "$(dirname "$0")"
+img=build/amrbianos-vm.img disk=build/vm-disk.img
+[ -f "$img" ] || ./build.sh vm
+if [ "${1:-}" = --reset ] || [ ! -f "$disk" ]; then cp "$img" "$disk"; truncate -s 2G "$disk"
+elif ! cmp -s -n $((18 << 20)) -i $((1 << 20)) "$img" "$disk"; then
+  # A newer build: replace the system partition (1 to 19 MiB) and leave the files on the other one alone.
+  if pgrep -f "qemu-system-aarch64 -name amrbianos " >/dev/null; then echo "amrbianos is already running; shut it down first" >&2; exit 1; fi
+  if [ "$(dd if="$img" bs=1 skip=1056 count=16 2>/dev/null | xxd -p)" = "$(dd if="$disk" bs=1 skip=1056 count=16 2>/dev/null | xxd -p)" ]; then
+    dd if="$img" of="$disk" bs=1048576 skip=1 seek=1 count=18 conv=notrunc 2>/dev/null
+    echo "system updated; your files are unchanged"
+  else
+    echo "this build has a different disk layout, so the old system is started; ./run.sh --reset installs the new one and erases your files" >&2
+  fi
+fi
+fw=$(for d in /opt/homebrew/share/qemu /usr/local/share/qemu /usr/share/qemu /usr/share/AAVMF; do ls "$d"/edk2-aarch64-code.fd "$d"/AAVMF_CODE.fd 2>/dev/null; done | head -1 || true)
+[ -n "$fw" ] || { echo "UEFI firmware for QEMU not found" >&2; exit 1; }
+accel=tcg cpu=max
+if [ "$(uname -sm)" = "Darwin arm64" ]; then accel=hvf cpu=host; elif [ -w /dev/kvm ] && [ "$(uname -m)" = aarch64 ]; then accel=kvm cpu=host; fi
+display=()
+# Lets the window be resized; the desktop then takes on its size.
+[ "$(uname -s)" = Darwin ] && display=(-display cocoa,zoom-to-fit=on)
+exec qemu-system-aarch64 -name amrbianos -M virt -accel $accel -cpu $cpu -smp 4 -m 1G -bios "$fw" \
+  -drive file="$disk",format=raw,if=virtio -nic user,model=virtio-net-pci \
+  -device virtio-gpu-pci,xres=1280,yres=800 -device qemu-xhci -device usb-kbd -device usb-tablet ${display[@]+"${display[@]}"}
