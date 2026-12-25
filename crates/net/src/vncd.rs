@@ -207,8 +207,8 @@ impl Viewer<'_> {
         b.extend((self.w as u16).to_be_bytes());
         b.extend((self.h as u16).to_be_bytes());
         b.extend(NATIVE.wire());
-        b.extend(6u32.to_be_bytes());
-        b.extend(b"AzzrOS");
+        b.extend(7u32.to_be_bytes());
+        b.extend(b"SigerOS");
         self.s.write_all(&b)?;
         loop {
             let ready = self.wants.is_some_and(|fresh| fresh || self.version != Some(self.seat.version()));

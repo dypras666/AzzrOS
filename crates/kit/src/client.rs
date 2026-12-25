@@ -140,7 +140,7 @@ pub fn look(dark: bool, accent: u32, utc_offset: i32, l: &str) -> i32 {
 /// Show a window and look after it until it closes. `make` is called once size, colours and language are known.
 /// Returns the exit code for the process.
 pub fn run<P: Program>(make: impl FnOnce(&mut Cx) -> P) -> i32 {
-    let Some(mut c) = Connection::from_env() else { eprintln!("this program has a window, so it can only be started by the AzzrOS desktop"); return 1 };
+    let Some(mut c) = Connection::from_env() else { eprintln!("this program has a window, so it can only be started by the SigerOS desktop"); return 1 };
     let (mut size, mut looked) = ((0, 0), false);
     while size.0 == 0 || !looked {
         match c.next(-1) {

@@ -23,7 +23,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The version of this program. Set from outside only to make packages for tests.
-const VERSION: &str = match option_env!("AZZROS_VERSION") { Some(v) => v, None => env!("CARGO_PKG_VERSION") };
+const VERSION: &str = match option_env!("SIGEROS_VERSION") { Some(v) => v, None => env!("CARGO_PKG_VERSION") };
 const DIR: &str = "/data/boot";
 /// Where a running update reports; gone after a restart, which is what tells an old report from a new one.
 const RUN: &str = "/run/update";
@@ -42,7 +42,7 @@ impl Now {
         // The boot program adds these at the end.
         let cmd = |k: &str| cmd.split_whitespace().rev().find_map(|w| w.strip_prefix(k)).map(String::from);
         let build = text("/etc/build-time").parse().unwrap_or(0);
-        Now { release: text("/proc/sys/kernel/osrelease"), factory: text("/etc/kernel-release"), name: os("NAME").unwrap_or_else(|| "AzzrOS".into()), version: os("VERSION_ID").unwrap_or_else(|| VERSION.into()),
+        Now { release: text("/proc/sys/kernel/osrelease"), factory: text("/etc/kernel-release"), name: os("NAME").unwrap_or_else(|| "SigerOS".into()), version: os("VERSION_ID").unwrap_or_else(|| VERSION.into()),
             build, image: cmd("amr.image=").and_then(|v| v.parse().ok()).unwrap_or(build), boot: cmd("amr.boot=").unwrap_or_else(|| "builtin".into()) }
     }
 }
@@ -552,12 +552,12 @@ mod tests {
     use super::*;
     use bootstate::LINE;
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("azzros-update-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sigeros-update-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
     }
-    fn now(boot: &str) -> Now { Now { release: "6.18.70-current-arm64".into(), factory: "6.18.70-current-arm64".into(), name: "AzzrOS".into(), version: "0.2.0".into(), build: 100, image: 100, boot: boot.into() } }
+    fn now(boot: &str) -> Now { Now { release: "6.18.70-current-arm64".into(), factory: "6.18.70-current-arm64".into(), name: "SigerOS".into(), version: "0.2.0".into(), build: 100, image: 100, boot: boot.into() } }
     fn slot(mark: Mark, k: Option<&str>, y: Option<(&str, u64)>) -> Slot {
         let s = Sum { len: 1, crc: 2 };
         Slot { mark, kernel: k.map(|r| Kernel { release: r.into(), kernel: s, drivers: s }), system: y.map(|(v, build)| System { version: v.into(), build, sum: s }) }

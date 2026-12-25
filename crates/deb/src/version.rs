@@ -51,8 +51,8 @@ mod tests {
         for (a, b) in [("1.0", "1.0"), ("1.00", "1.0"), ("0:1", "1")] { assert_eq!(compare(a, b), Ordering::Equal) }
     }
     #[test] fn relations() {
-        let have = [("azzros".to_string(), "0.1.0".to_string()), ("lembar".into(), "2.0".into())];
-        for ok in ["", "azzros", "azzros (>= 0.1.0), lembar", "libc6 (>= 2.3) | azzros (<< 1)", "lembar:any (= 2.0)", " azzros(>=0.1) "] { assert_eq!(unmet(ok, &have), None, "{ok}") }
-        for (no, what) in [("libc6 (>= 2.3)", "libc6 (>= 2.3)"), ("azzros, lembar (>> 2.0)", "lembar (>> 2.0)"), ("azzros (>= 0.2) | x", "azzros (>= 0.2) | x")] { assert_eq!(unmet(no, &have), Some(what)) }
+        let have = [("sigeros".to_string(), "0.1.0".to_string()), ("lembar".into(), "2.0".into())];
+        for ok in ["", "sigeros", "sigeros (>= 0.1.0), lembar", "libc6 (>= 2.3) | sigeros (<< 1)", "lembar:any (= 2.0)", " sigeros(>=0.1) "] { assert_eq!(unmet(ok, &have), None, "{ok}") }
+        for (no, what) in [("libc6 (>= 2.3)", "libc6 (>= 2.3)"), ("sigeros, lembar (>> 2.0)", "lembar (>> 2.0)"), ("sigeros (>= 0.2) | x", "sigeros (>= 0.2) | x")] { assert_eq!(unmet(no, &have), Some(what)) }
     }
 }

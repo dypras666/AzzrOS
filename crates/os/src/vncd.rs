@@ -38,7 +38,7 @@ impl Hands {
         }
         let mut s = [0u8; 92];
         s[0] = 6; // a virtual bus
-        s[8..29].copy_from_slice(b"AzzrOS remote desktop");
+        s[8..30].copy_from_slice(b"SigerOS remote desktop");
         ask(3, 92, s.as_ptr() as usize)?;
         ask(1, 0, 0)?;
         Ok(Hands(f))

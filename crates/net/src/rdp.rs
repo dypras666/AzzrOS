@@ -81,7 +81,7 @@ fn config(s: &Start) -> Config {
         desktop_size: DesktopSize { width: s.w.clamp(640, 4096) & !1, height: s.h.clamp(480, 4096) },
         monitor_layout: None,
         bitmap: Some(ironrdp_connector::BitmapConfig { lossy_compression: true, color_depth: 32, codecs: capability_sets::client_codecs_capabilities(&[]).unwrap_or_default(), drawing_orders: false }),
-        client_build: 0, client_name: "AZZROS".into(), client_dir: "C:\\Windows\\System32\\mstscax.dll".into(), platform: capability_sets::MajorPlatformType::UNIX,
+        client_build: 0, client_name: "SIGEROS".into(), client_dir: "C:\\Windows\\System32\\mstscax.dll".into(), platform: capability_sets::MajorPlatformType::UNIX,
         // The desktop draws its own pointer.
         enable_server_pointer: false, pointer_software_rendering: false,
         request_data: None, autologon: !s.password.is_empty(), enable_audio_playback: false, enable_audio_capture: false, redirect_multiple_audio_devices: false, audio_playback_mode: None,

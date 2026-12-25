@@ -1,5 +1,5 @@
 //! Screen output through DRM/KMS (or a plain framebuffer) and input through evdev.
-use crate::{app::*, gate::System, gfx::*, icons, keys::{PLAIN, SHIFT}, mirror::Mirror, sharing::PICTURE, wm::Desktop};
+use crate::{app::*, gate::System, gfx::*, icons, keys::{PLAIN, SHIFT}, mirror::Mirror, sharing::PICTURE, splash::Opening, wm::Desktop};
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
@@ -281,6 +281,9 @@ pub fn keymap(code: u16, shift: bool, caps: bool, num: bool) -> Option<Key> {
     })
 }
 
+/// Where the pointer is while there is none.
+const AWAY: (i32, i32) = (-99, -99);
+
 /// Run the desktop; returns only if it cannot start. Starts as root, and becomes the user who logs in.
 pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
     let t0 = Instant::now();
@@ -293,6 +296,11 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
         }
     };
     let cur = icons::pointer();
+    // Only when the computer has just been switched on: this file goes away with the memory it is in.
+    let mut opening = File::create_new("/run/opened").is_ok().then(|| Opening::new(screen.w, screen.h));
+    let mut progress = |screen: &mut Screen, done| if let Some(o) = &mut opening { o.progress(done); screen.show(&o.picture, o.picture.bounds(), &cur, AWAY) };
+    progress(&mut screen, 0.85);
+    let seen = Instant::now();
     let (input, theirs) = UnixDatagram::pair()?;
     Command::new("/bin/amros").arg("inputd").stdin(OwnedFd::from(theirs)).spawn()?;
     let mut d = Desktop::new(screen.w, screen.h, sys.defaults());
@@ -305,6 +313,21 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
     d.news = crate::apps::update::news();
     d.start(sys);
     eprintln!("desktop: {}x{} ready", screen.w, screen.h);
+    progress(&mut screen, 1.0);
+    if let Some(o) = opening {
+        // Long enough to be a picture and not a flash; most of it has passed by now on a slow computer.
+        std::thread::sleep(Duration::from_millis(500).saturating_sub(seen.elapsed()));
+        d.render();
+        let (start, mut between) = (Instant::now(), Canvas::new(screen.w, screen.h));
+        loop {
+            let t = start.elapsed().as_secs_f32() / 0.3;
+            o.fade(&d.frame, t, &mut between);
+            let at = if t < 1.0 { AWAY } else { (screen.w / 2 - 1, screen.h / 2 - 1) };
+            screen.show(&between, between.bounds(), &cur, at);
+            if t >= 1.0 { break }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     let mut devs: Vec<Device> = vec![];
     let (mut mx, mut my) = (screen.w as f32 / 2.0, screen.h as f32 / 2.0);
@@ -398,7 +421,7 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
         // On again before painting: until then the monitor shows the black that was left there, not what is behind the lock.
         if off != dark { match screen.power(!off) { Ok(()) => dark = off, Err(e) => eprintln!("desktop: cannot switch the screen {}: {e}", if off { "off" } else { "on" }) } }
 
-        let at = if d.resting() { (-99, -99) } else { (mx as i32, my as i32) };
+        let at = if d.resting() { AWAY } else { (mx as i32, my as i32) };
         let whole = |p: (i32, i32)| rect(p.0 - 1, p.1 - 1, cur.w, cur.h);
         if d.busy() && last_frame.elapsed() >= Duration::from_millis(14) {
             last_frame = Instant::now();

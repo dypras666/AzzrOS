@@ -1,4 +1,4 @@
-use crate::{app::*, gfx::*};
+use crate::{app::*, gfx::*, siger};
 use std::path::PathBuf;
 
 type Pos = (usize, usize); // line, column in chars
@@ -122,8 +122,8 @@ impl Editor {
         self.scroll.0 = self.scroll.0.min(x).max(x + 2 * LEFT + 10 - self.w);
         self.clamp();
     }
-    fn sheet_rect(&self) -> Rect { rect((self.w - 440) / 2, 0, 440, 126) }
-    fn sheet_buttons(&self) -> [Rect; 3] { let r = self.sheet_rect(); [rect(r.x + 20, 78, 150, 30), rect(r.right() - 234, 78, 100, 30), rect(r.right() - 124, 78, 104, 30)] }
+    fn sheet_rect(&self) -> Rect { rect((self.w - 440) / 2, ((self.h - 150) / 3).max(siger::ABOVE + 6), 440, 146) }
+    fn sheet_buttons(&self) -> [Rect; 3] { let r = self.sheet_rect(); let y = r.bottom() - 46; [rect(r.x + 20, y, 150, 30), rect(r.right() - 234, y, 100, 30), rect(r.right() - 124, y, 104, 30)] }
     fn sheet_ok(&mut self, cx: &mut Cx) {
         match self.sheet.take() {
             Some(Sheet::SaveAs(n)) => { self.sheet = None; self.save_as(&n, cx); if !self.saved { self.sheet = Some(Sheet::SaveAs(n)) } }
@@ -178,13 +178,13 @@ impl App for Editor {
         if let Some(s) = &self.sheet {
             c.fill(c.bounds(), 0x30000000);
             let r = self.sheet_rect();
-            c.shadow(r, 12, 30, 6, 90);
-            c.rrect(rect(r.x, r.y - 12, r.w, r.h + 12), 12, t.panel);
+            siger::dialog(c, r);
+            let y = r.y + siger::HEAD;
             let b = self.sheet_buttons();
             match s {
                 Sheet::SaveAs(n) => {
-                    c.text(r.x + 20, 12, Face::Ui, 13.0, t.text, tr("Simpan di folder Dokumen dengan nama"));
-                    let f = rect(r.x + 20, 36, r.w - 40, 30);
+                    c.text_center(rect(r.x + 20, y - 6, r.w - 40, 20), Face::Ui, 13.0, t.text, tr("Simpan di folder Dokumen dengan nama"));
+                    let f = rect(r.x + 20, y + 20, r.w - 40, 30);
                     c.rrect(f, 6, t.field); c.rrect_outline(f, 6, 2.0, t.accent);
                     let old = c.push_clip(f.inset(4));
                     let w = c.text(f.x + 9, f.y + 7, Face::Ui, 13.0, t.text, n);
@@ -192,8 +192,8 @@ impl App for Editor {
                     c.set_clip(old);
                 }
                 Sheet::Closing => {
-                    c.text(r.x + 20, 16, Face::Bold, 14.0, t.text, tr("Simpan perubahan sebelum menutup?"));
-                    c.text(r.x + 20, 42, Face::Ui, 13.0, t.dim, tr("Perubahan yang tidak disimpan akan hilang."));
+                    c.text_center(rect(r.x + 20, y, r.w - 40, 22), Face::Bold, 15.0, t.text, tr("Simpan perubahan sebelum menutup?"));
+                    c.text_center(rect(r.x + 20, y + 26, r.w - 40, 20), Face::Ui, 13.0, t.dim, tr("Perubahan yang tidak disimpan akan hilang."));
                     button(c, b[0], tr("Jangan Simpan"), false);
                 }
             }

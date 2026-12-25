@@ -61,7 +61,7 @@ fn keys(d: &mut Desktop, s: &str) { for c in s.chars() { d.key(Key::Char(c)) } }
 fn at(d: &Desktop, x: i32, y: i32) -> u32 { let r = d.front_rect().unwrap(); d.frame.px[((r.y + 38 + y) * d.w + r.x + x) as usize] & 0xffffff }
 
 #[test] fn a_program_in_a_window() {
-    let root = std::env::temp_dir().join(format!("azzros-remote-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("sigeros-remote-{}", std::process::id()));
     let apps = root.join("usr/share/applications");
     std::fs::create_dir_all(&apps).unwrap();
     std::env::set_var("HOME", &root);

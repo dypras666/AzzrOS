@@ -58,6 +58,18 @@ fn a_session() {
     shot(&d.frame, "5-menu");
     d.key(Key::Esc);
 
+    // The last entry asks first, in a dialog. Its buttons are 52 above its lower edge.
+    click(&mut d, 27, 10);
+    click(&mut d, 60, 160);
+    settle(&mut d);
+    shot(&d.frame, "5-power");
+    assert_damage_is_complete(&mut d, "power dialog");
+    let asking = d.frame.px.clone();
+    click(&mut d, 640 - 190 + 24 + 80, 315 + 176 - 36);
+    settle(&mut d);
+    assert!(d.frame.px != asking, "the dialog is gone");
+    assert_damage_is_complete(&mut d, "power dialog closed");
+
     d.open(AppKind::Calc, None);
     keys(&mut d, "12*(3+4)\n");
     d.open(AppKind::Monitor, None);
@@ -92,7 +104,7 @@ fn a_session() {
 /// Cut and paste with the right button and with Ctrl, and the calculator's amounts in rupiah.
 #[test]
 fn files_move_and_rupiah() {
-    let dir = std::env::temp_dir().join(format!("azzros-move-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sigeros-move-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::create_dir_all(dir.join("b")).unwrap();
     std::fs::write(dir.join("a/x.txt"), "hi").unwrap();
@@ -262,7 +274,7 @@ impl Fake {
 }
 impl desktop::gate::System for Fake {
     fn users(&self) -> Vec<accounts::User> { self.users.lock().unwrap().clone() }
-    fn host(&self) -> String { "azzros".into() }
+    fn host(&self) -> String { "sigeros".into() }
     fn defaults(&self) -> Settings { Settings::default() }
     fn autologin(&self) -> Option<String> { self.auto.clone() }
     fn check(&self, u: &str, p: &str) -> Result<(), accounts::Error> { if p == "rahasia" && u == self.users.lock().unwrap().last().unwrap().name { Ok(()) } else { Err(accounts::Error::WrongPassword) } }
@@ -299,7 +311,7 @@ fn wizard() {
     settle(&mut d);
     settle(&mut d);
     let n = sys.made.lock().unwrap().clone().expect("an account was made");
-    assert_eq!((n.host.as_str(), n.full.as_str(), n.user.as_str(), n.password.as_str(), n.autologin, n.settings.dark), ("azzros-dapur", "Budi Santoso", "budi", "rahasia", false, true));
+    assert_eq!((n.host.as_str(), n.full.as_str(), n.user.as_str(), n.password.as_str(), n.autologin, n.settings.dark), ("sigeros-dapur", "Budi Santoso", "budi", "rahasia", false, true));
     shot(&d.frame, "wizard-5-desktop");
     assert_damage_is_complete(&mut d, "after the wizard");
 }
@@ -455,7 +467,7 @@ fn gate_everywhere() {
 #[test]
 fn managing_accounts() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("azzros-users-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sigeros-users-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     let store = accounts::Store { etc: dir.join("etc"), keep: None };

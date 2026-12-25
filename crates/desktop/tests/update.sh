@@ -3,7 +3,7 @@
 r=$AMR_UPDATE_RUN
 [ -n "$r" ] && echo "$*" >> "$r/calls"
 [ "$1" = start ] && exit 0
-printf 'name AzzrOS\nversion 0.2.0\nrunning 6.18.70-current-arm64\nfactory 6.18.70-current-arm64\nboot updated\n'
+printf 'name SigerOS\nversion 0.2.0\nrunning 6.18.70-current-arm64\nfactory 6.18.70-current-arm64\nboot updated\n'
 [ -n "$r" ] && [ -f "$r/busy" ] && echo "busy 1"
 echo "back 1"
 [ -n "$r" ] && [ -f "$r/guest" ] && echo "admin 0"

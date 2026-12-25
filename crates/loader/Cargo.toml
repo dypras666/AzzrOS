@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 bootstate = { path = "../bootstate" }
+brand = { path = "../brand" }
 ruzstd = { version = "0.9", default-features = false }
 uefi = { version = "0.42", features = ["alloc", "global_allocator", "panic_handler", "logger"] }
 

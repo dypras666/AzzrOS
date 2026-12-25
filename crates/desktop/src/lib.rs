@@ -1,4 +1,4 @@
-//! The AzzrOS desktop: a software compositor, a window manager and its built-in applications.
+//! The SigerOS desktop: a software compositor, a window manager and its built-in applications.
 pub mod app;
 pub mod apps;
 pub mod field;
@@ -15,7 +15,9 @@ pub mod programs;
 pub mod linux;
 pub mod mirror;
 pub mod sharing;
+pub mod siger;
 pub mod saver;
+pub mod splash;
 pub mod wallpaper;
 pub mod wire;
 pub mod wm;

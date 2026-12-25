@@ -11,7 +11,7 @@ fn main() {
     std::io::stdin().read_line(&mut password).unwrap();
     let (mut ours, theirs) = UnixStream::pair().unwrap();
     let client = std::thread::spawn(move || net::remote::serve(theirs));
-    let start = Start { windows: a[1] == "rdp", host: a[2].clone(), user: a[3].clone(), password: password.trim_end().into(), w: 1280, h: 800, known_hosts: std::env::temp_dir().join("azzros-known-hosts").to_string_lossy().into() };
+    let start = Start { windows: a[1] == "rdp", host: a[2].clone(), user: a[3].clone(), password: password.trim_end().into(), w: 1280, h: 800, known_hosts: std::env::temp_dir().join("sigeros-known-hosts").to_string_lossy().into() };
     ours.write_all(&Ask::Start(start).encode()).unwrap();
     ours.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
     let (begin, seconds) = (Instant::now(), a[5].parse::<f32>().unwrap());

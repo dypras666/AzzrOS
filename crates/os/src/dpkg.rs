@@ -30,7 +30,7 @@ pub fn changes(a: &[String]) -> bool { a.iter().find(|x| !x.starts_with("--force
 /// Held while packages change, so that two commands at once do not undo each other's work.
 pub fn lock() -> Option<std::fs::File> {
     use std::os::fd::AsRawFd;
-    let f = std::fs::File::create(root().join("run/azzros-packages.lock")).ok()?;
+    let f = std::fs::File::create(root().join("run/sigeros-packages.lock")).ok()?;
     unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) };
     Some(f)
 }

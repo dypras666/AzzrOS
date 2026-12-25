@@ -139,19 +139,19 @@ fn publish(root: &Path, private: &str, n: &New) -> Res<String> {
     let old = fs::read_to_string(&list).unwrap_or_default();
     if let Ok(o) = repo::newest_system(&old) { if numbers(&o.package.release) >= v { return Err(format!("{} is already published; a new version needs a higher number", o.package.release).into()) } }
 
-    let os = format!("NAME=AzzrOS\nID=azzros\nVERSION_ID={}\n", n.version);
+    let os = format!("NAME=SigerOS\nID=sigeros\nVERSION_ID={}\n", n.version);
     let stamp = format!("{}\n", n.build);
     let files: &[(&str, u32, &[u8])] = &[("./bin/", 0o755, b""), ("./bin/amros", 0o755, n.amros), ("./etc/", 0o755, b""), ("./etc/build-time", 0o644, stamp.as_bytes()), ("./etc/os-release", 0o644, os.as_bytes())];
     let notes: String = n.notes.lines().map(|l| if l.trim().is_empty() { " .\n".into() } else { format!(" {}\n", l.trim()) }).collect();
-    let control = format!("Package: {SYSTEM}\nVersion: {}\nArchitecture: arm64\nMaintainer: AzzrOS\nInstalled-Size: {}\nAzzrOS-Kind: {}\nAzzrOS-Build: {}\nDescription: AzzrOS system and desktop\n{notes}",
+    let control = format!("Package: {SYSTEM}\nVersion: {}\nArchitecture: arm64\nMaintainer: SigerOS\nInstalled-Size: {}\nSigerOS-Kind: {}\nSigerOS-Build: {}\nDescription: SigerOS system and desktop\n{notes}",
         n.version, n.amros.len().div_ceil(1024), n.kind, n.build);
     let d = deb(&control, files, n.build)?;
-    let path = format!("pool/main/a/{SYSTEM}/{SYSTEM}_{}_arm64.deb", n.version);
+    let path = format!("pool/main/s/{SYSTEM}/{SYSTEM}_{}_arm64.deb", n.version);
     let entry = format!("{}Filename: {path}\nSize: {}\nSHA256: {}\n", control, d.len(), hex(&Sha256::digest(&d)));
     let index = if old.is_empty() { entry } else { format!("{}\n\n{entry}", old.trim_end()) };
     let gz = gzip(index.as_bytes());
     let line = |d: &[u8], p: &str| format!(" {} {} {p}\n", hex(&Sha256::digest(d)), d.len());
-    let release = format!("Origin: AzzrOS\nLabel: AzzrOS\nSuite: stable\nCodename: stable\nDate: {}\nArchitectures: arm64\nComponents: main\nSHA256:\n{}{}", date(n.build),
+    let release = format!("Origin: SigerOS\nLabel: SigerOS\nSuite: stable\nCodename: stable\nDate: {}\nArchitectures: arm64\nComponents: main\nSHA256:\n{}{}", date(n.build),
         line(index.as_bytes(), INDEX.trim_end_matches(".gz")), line(&gz, INDEX));
     let signed = sign(&release, private, n.build as u32)?;
     // The signed file goes last: until then everybody still sees the previous version, complete.
@@ -182,7 +182,7 @@ mod tests {
     use super::*;
     /// Publish twice, and read the result with the code of the running system.
     #[test] fn published_and_read_back() {
-        let d = std::env::temp_dir().join(format!("azzros-repo-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sigeros-repo-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
         let pem = d.join("key.pem").to_string_lossy().into_owned();
         assert!(Command::new("openssl").args(["genrsa", "-out", &pem, "2048"]).stderr(Stdio::null()).status().unwrap().success());

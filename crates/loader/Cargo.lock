@@ -19,10 +19,15 @@ name = "bootstate"
 version = "0.1.0"
 
 [[package]]
+name = "brand"
+version = "0.1.0"
+
+[[package]]
 name = "loader"
 version = "0.1.0"
 dependencies = [
  "bootstate",
+ "brand",
  "ruzstd",
  "uefi",
 ]

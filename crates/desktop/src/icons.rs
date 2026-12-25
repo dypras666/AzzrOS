@@ -87,23 +87,9 @@ fn draw(kind: AppKind, size: i32) -> Canvas {
         }
         // Installed without a picture of its own.
         AppKind::Ext(_) => { base(0xff6aa3a0, 0xff35696b); c.rrect(r(24.0, 26.0, 52.0, 48.0), i(6.0), W); c.rrect(r(24.0, 26.0, 52.0, 14.0), i(6.0), 0xffbfe0dd); }
-        AppKind::About => { base(0xff4a6fae, 0xff283f6d); logo(&mut c, p(50.0), p(50.0), p(27.0), W); }
+        AppKind::About => { base(brand::RED, brand::WINE); crate::siger::gold(&mut c, i(50.0), i(72.0), i(74.0), crate::siger::STEPS); }
     }
     c
-}
-
-/// The system mark: a chip with two hills on it.
-pub fn logo(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Color) {
-    let q = |v: f32| (v).round() as i32;
-    for n in [-0.45, 0.0, 0.45] {
-        for (x0, y0, x1, y1) in [(n, -1.0, n, -0.72), (n, 0.72, n, 1.0), (-1.0, n, -0.72, n), (0.72, n, 1.0, n)] {
-            c.line(cx + x0 * r, cy + y0 * r, cx + x1 * r, cy + y1 * r, r * 0.17, col);
-        }
-    }
-    let b = rect(q(cx - r * 0.74), q(cy - r * 0.74), q(r * 1.48), q(r * 1.48));
-    c.rrect_outline(b, q(r * 0.3), (r * 0.17).max(1.2), col);
-    c.line(cx - r * 0.40, cy + r * 0.34, cx - r * 0.08, cy - r * 0.18, r * 0.19, col);
-    c.line(cx - r * 0.08, cy - r * 0.18, cx + r * 0.40, cy + r * 0.34, r * 0.19, col);
 }
 
 pub fn folder(c: &mut Canvas, x: i32, y: i32, s: i32) {

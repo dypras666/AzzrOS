@@ -39,7 +39,7 @@ fn nameless() -> std::io::Result<File> {
     }
     #[cfg(not(target_os = "linux"))] {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let p = std::env::temp_dir().join(format!("azzros-window-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let p = std::env::temp_dir().join(format!("sigeros-window-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let f = File::options().read(true).write(true).create_new(true).open(&p)?;
         std::fs::remove_file(p)?;
         Ok(f)

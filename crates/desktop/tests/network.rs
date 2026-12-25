@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 fn place() -> &'static PathBuf {
     static PLACE: OnceLock<PathBuf> = OnceLock::new();
     PLACE.get_or_init(|| {
-        let d = std::env::temp_dir().join(format!("azzros-network-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sigeros-network-{}", std::process::id()));
         // Files lists the shared folder too, once there is one; the tests share a home.
         for f in ["home/Unduhan", "home/Publik"] { std::fs::create_dir_all(d.join(f)).unwrap() }
         std::fs::create_dir_all(d.join("net/budi/pc/Foto Lama/Liburan")).unwrap();
@@ -19,7 +19,7 @@ fn place() -> &'static PathBuf {
         std::fs::write(d.join("mounts"), "").unwrap();
         std::env::set_var("HOME", d.join("home"));
         std::env::set_var("USER", "budi");
-        std::env::set_var("AZZROS_TEST", &d);
+        std::env::set_var("SIGEROS_TEST", &d);
         std::env::set_var("AMR_SMB", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/smb.sh"));
         d
     })

@@ -2,7 +2,7 @@
 name = "azzros-kit"
 version = "0.1.0"
 edition = "2021"
-description = "What a program needs to have a window on the AzzrOS desktop"
+description = "What a program needs to have a window on the SigerOS desktop"
 
 [dependencies]
 fontdue = { version = "0.9.3", default-features = false, features = ["hashbrown"] }

@@ -1,9 +1,12 @@
-# amrbianos
+<img src="assets/brand/sigeros-mark.svg" width="160" alt="A golden siger with nine points">
+
+# SigerOS
 
 A small desktop operating system for ARM64 computers. The kernel is Armbian's; everything above it is written in Rust.
+It is named after the siger, the golden crown of Lampung in Indonesia. Until December 2026 it was called AzzrOS, and amrbianos before that.
 
 > [!WARNING]
-> **AzzrOS is alpha software and is not ready for production.** Do not use it for daily work, on a server, or with files you have no copy of.
+> **SigerOS is alpha software and is not ready for production.** Do not use it for daily work, on a server, or with files you have no copy of.
 >
 > - It has only run in QEMU virtual machines, never on a real ARM board.
 > - It has had no independent security review, and the disk is not encrypted.
@@ -17,6 +20,7 @@ A small desktop operating system for ARM64 computers. The kernel is Armbian's; e
 | Program windows | What a program from a package draws with, and how it talks to the desktop | `crates/kit` |
 | Program packages | Reading, installing and making `.deb` files | `crates/deb`, `crates/mkdeb` |
 | Accounts | Users, passwords and groups in the usual Linux files | `crates/accounts` |
+| Logo | The mark, the name and the start-up picture, drawn by the boot program and then by the desktop | `crates/brand` |
 | Network | SMB listing, RDP and VNC viewers, VNC server | `crates/net` |
 | Updates | Signature check, unpacking, choice of drivers; making the update repository | `crates/kpkg`, `crates/mkrepo` |
 | Image builder | GPT, FAT, initrd | `crates/mkimage`, `crates/gptlite` |
@@ -26,7 +30,7 @@ A small desktop operating system for ARM64 computers. The kernel is Armbian's; e
 ## Running it
 
 ```bash
-./build.sh vm    # build/amrbianos-vm.img
+./build.sh vm    # build/sigeros-vm.img
 ./run.sh         # start it in QEMU; ./run.sh --reset starts over with an empty disk
 ```
 
@@ -69,9 +73,9 @@ The Network program opens folders and screens of other computers, and shares thi
 
 | From | To | How |
 |---|---|---|
-| AzzrOS | Windows, Mac or NAS folders | SMB 3. They appear in Files, and under `/net/USER/COMPUTER/FOLDER` |
-| AzzrOS | Windows desktop | RDP, with Remote Desktop switched on in Windows |
-| AzzrOS | Mac screen, or any VNC server | VNC, with Screen Sharing and its VNC password switched on |
+| SigerOS | Windows, Mac or NAS folders | SMB 3. They appear in Files, and under `/net/USER/COMPUTER/FOLDER` |
+| SigerOS | Windows desktop | RDP, with Remote Desktop switched on in Windows |
+| SigerOS | Mac screen, or any VNC server | VNC, with Screen Sharing and its VNC password switched on |
 | Windows, Mac | The folder `Publik` in your home | `\\ADDRESS\Publik` or `smb://ADDRESS/Publik`, with your user name and the password the program shows |
 | Mac, or a VNC program elsewhere | This screen | `vnc://ADDRESS`, with the password the program shows. Windows has no VNC viewer of its own |
 
@@ -85,7 +89,7 @@ smb umount /net/budi/192.168.1.10/Dokumen
 - **VNC is not encrypted, and its passwords have at most 8 letters.** Use it on a network you trust. RDP is encrypted. SMB never sends the password itself, but the files may travel in the clear.
 - The first time you connect to a Windows desktop its certificate is remembered. If it changes later you are asked before going on.
 - Not there yet: finding computers by itself, a shared clipboard, sound, and copying files over a remote screen.
-- Tried between two AzzrOS machines, and against impacket (SMB client and server), macOS's own SMB client, QEMU's VNC server and an IronRDP server. **Not yet tried against a real Windows computer or a Mac's Screen Sharing.**
+- Tried between two SigerOS machines, and against impacket (SMB client and server), macOS's own SMB client, QEMU's VNC server and an IronRDP server. **Not yet tried against a real Windows computer or a Mac's Screen Sharing.**
 - In QEMU, `run.sh` makes the shared folder and screen reachable from the host as `smb://127.0.0.1:4450/Publik` and `vnc://127.0.0.1:5901`.
 
 ## Automatic lock and screen saver
@@ -121,7 +125,7 @@ app-store submit FILE.deb  # send in your own program; for now, all that pass th
 
 Only administrators can install and remove. To try out your own package before submitting it: `sudo dpkg -i --force-bad-verify FILE.deb`, or `./run.sh --install FILE.deb` for the computer in QEMU.
 
-A program is one static executable, a `.desktop` file in `/usr/share/applications` and a PNG icon in `/usr/share/icons/hicolor/256x256/apps`. Its package needs `Depends: azzros (>= 0.1.0)`. `crates/mkdeb` makes the package. Lembar, the spreadsheet, is an example.
+A program is one static executable, a `.desktop` file in `/usr/share/applications` and a PNG icon in `/usr/share/icons/hicolor/256x256/apps`. Its package needs `Depends: sigeros (>= 0.1.0)`; the former name `azzros` is accepted too. `crates/mkdeb` makes the package. Lembar, the spreadsheet, is an example.
 
 The window, the server and how to submit are described in the App Store's own repository, `../azzros-store`. In this one:
 
@@ -130,9 +134,20 @@ The window, the server and how to submit are described in the App Store's own re
 - Installed programs are kept in `/data/packages` and unpacked into memory at each start, so a new system image does not remove them. Files of 4 MB and more stay on the disk; users see them, to read only, under `/run/packages`.
 - A program that is too large for that brings its files as an image, `/usr/lib/<package>/<name>.squashfs`, which is mounted read-only on `/usr/lib/<package>/<name>`. The kernel trusts what is in an image, so only packages named in `crates/os/src/images.rs` get this; the browser is the one so far.
 
+### Android apps
+
+Azzroid (Azzura Android Emulator) opens `.apk` files, from the file manager, the search or the terminal, and its icon lists the ones in the user's folders. It is a program like the others, in a repository of its own, `azzroid`, and has to be installed first:
+
+```bash
+package/build.sh                                               # in the azzroid repository
+./run.sh --install ../azzroid/package/out/azzroid_*_arm64.deb  # here, with the virtual machine switched off
+```
+
+It runs apps written in Java or Kotlin with ordinary views, without Android. Apps with native code (Flutter, Unity, React Native) do not run, and apps have no network yet; `azzroid --info APP.apk` says what an app needs. The Azzroid README has the details.
+
 ## Updates
 
-AzzrOS itself and the Linux kernel are updated in the same place: Settings > Updates, or the terminal.
+SigerOS itself and the Linux kernel are updated in the same place: Settings > Updates, or the terminal.
 
 ```bash
 update                     # what is running, waiting for a restart, unfinished or failed
@@ -141,7 +156,7 @@ update install             # everything there is; or name one: system, kernel
 update resume              # go on with an update that was cut short; also: pause, cancel
 update rollback            # return to the version before; reset returns to the one in the image
 update history
-update source [ADDRESS]    # where AzzrOS updates come from; - returns to the address in the image
+update source [ADDRESS]    # where SigerOS updates come from; - returns to the address in the image
 ```
 
 Everybody can look; only administrators can change something. `kernel check|update|rollback` still works for the kernel alone.
@@ -156,7 +171,7 @@ Everybody can look; only administrators can change something. `kernel check|upda
 - If init crashes, it starts over in place instead of taking the kernel down with it. Open programs are lost, files are not.
 - With an update installed, "Press a key to choose another version" appears for half a second at the start. The menu offers the installed, the previous and the built-in version.
 
-Both kinds of packages come over plain HTTP. The index has to be signed with the right key (Armbian's for the kernel, yours for AzzrOS), and each package has to match the index.
+Both kinds of packages come over plain HTTP. The index has to be signed with the right key (Armbian's for the kernel, yours for SigerOS), and each package has to match the index.
 A kernel takes about 40 MB, and 150 MB while installing; the system less than 1 MB.
 
 ### Publishing an update
@@ -168,7 +183,7 @@ A kernel takes about 40 MB, and 150 MB while installing; the system less than 1 
 ./release.sh patch "Fixes the clock."    # or security, feature; each further argument is one more line of notes
 ```
 
-Then copy `build/repo` to that server; any web server that answers plain HTTP will do. The key is `~/.config/azzros/signing.pem`.
+Then copy `build/repo` to that server; any web server that answers plain HTTP will do. The key is `~/.config/sigeros/signing.pem`.
 Keep a copy of it and never publish it: installed computers accept updates only from that key.
 
 `./build.sh kernel [current|edge]` moves the kernel used for new images, recorded in `kernel.lock`.
@@ -183,7 +198,7 @@ The first start stretches the data partition to the end of the disk and formats 
 
 ## Limits
 
-- Ordinary Linux programs (Firefox, LibreOffice, `apt` packages) do not run: there is no glibc, X11 or Wayland. Packages have to be made for AzzrOS.
+- Ordinary Linux programs (Firefox, LibreOffice, `apt` packages) do not run: there is no glibc, X11 or Wayland. Packages have to be made for SigerOS.
 - No Wi-Fi, sound, Bluetooth, GPU acceleration or HTTPS yet. Network is wired, IPv4 only.
 - One person at a time: logging out closes that person's programs. The shared screen is the same one that is in front of the computer.
 - US keyboard layout only. The shell has no `if`, `for` or `$(...)` yet.
@@ -201,6 +216,7 @@ python3 tests/update.py build/kernel-*    # system updates: broken connection, p
 
 ## Licence
 
-AzzrOS is under the MIT licence, see `LICENSE`. What comes from others keeps its own licence. The Rust libraries it is built with are under permissive ones, except `ucs2` in the boot program (MPL-2.0).
+SigerOS is under the MIT licence, see `LICENSE`. What comes from others keeps its own licence. The Rust libraries it is built with are under permissive ones, except `ucs2` in the boot program (MPL-2.0).
 The kernel is GPL-2.0; if you pass an image on, pass on its source too. The Inter, JetBrains Mono and Azzura Lampung fonts are under the OFL (`crates/kit/assets/`).
 Icons, logo and wallpapers were made for this project. It contains no Apple assets and no Armbian logo.
+The mark is a siger with the nine points of the Pepadun people, drawn for this project. `cargo run -p brand --example pictures` writes the files in `assets/brand` again.

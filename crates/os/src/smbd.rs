@@ -96,13 +96,13 @@ fn start(n: &mut Netlink) -> Result<(), String> {
     put(&mut b, 4, &signing_required.to_ne_bytes());
     put(&mut b, 8, b"SMB2_10");
     put(&mut b, 24, b"SMB3_11");
-    put(&mut b, 40, b"AZZROS");
+    put(&mut b, 40, b"SIGEROS");
     put(&mut b, 56, b"WORKGROUP");
-    put(&mut b, 120, b"AzzrOS");
+    put(&mut b, 120, b"SigerOS");
     put(&mut b, 184, &445u16.to_ne_bytes());
     let most_files = 1024u32;
     put(&mut b, 192, &most_files.to_ne_bytes());
-    let id: [u8; 12] = std::fs::read("/etc/machine-id").ok().and_then(|v| v.get(..12)?.try_into().ok()).unwrap_or(*b"AzzrOS-share");
+    let id: [u8; 12] = std::fs::read("/etc/machine-id").ok().and_then(|v| v.get(..12)?.try_into().ok()).unwrap_or(*b"SigerOS-disk");
     put(&mut b, 212, &id);
     put(&mut b, 232, &64u32.to_ne_bytes());
     n.send(STARTING_UP, STARTING_UP as u16, &b, (libc::NLM_F_REQUEST | libc::NLM_F_ACK) as u16).map_err(|e| e.to_string())?;
@@ -119,7 +119,7 @@ fn start(n: &mut Netlink) -> Result<(), String> {
 struct Server { user: User, config: Sharing, folder: String, pipes: HashMap<u32, Pipe>, shares: Vec<Share> }
 impl Server {
     fn new(user: User, config: Sharing) -> Self {
-        let shares = vec![Share { name: FOLDER.into(), kind: DISK, note: "AzzrOS".into() }, Share { name: "IPC$".into(), kind: PIPE, note: "IPC".into() }];
+        let shares = vec![Share { name: FOLDER.into(), kind: DISK, note: "SigerOS".into() }, Share { name: "IPC$".into(), kind: PIPE, note: "IPC".into() }];
         Server { folder: user.home.join(FOLDER).to_string_lossy().into_owned(), user, config, pipes: HashMap::new(), shares }
     }
     fn login(&self, q: &[u8]) -> Option<Vec<u8>> {
@@ -168,7 +168,7 @@ impl Server {
             self.pipes.insert(handle, Pipe::default());
         } else if method & CLOSE != 0 { self.pipes.remove(&handle); }
         else if let Some(p) = self.pipes.get_mut(&handle) {
-            if method & (IOCTL | WRITE) != 0 { p.ask(data, "AZZROS", &self.shares) }
+            if method & (IOCTL | WRITE) != 0 { p.ask(data, "SIGEROS", &self.shares) }
             if method & (IOCTL | READ) != 0 { out = std::mem::take(&mut p.answer) }
         } else { status = BAD_HANDLE }
         let mut r = handle.to_ne_bytes().to_vec();

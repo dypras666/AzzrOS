@@ -19,7 +19,7 @@ const CHOSEN: &str = "var/lib/azzros-store/source";
 /// What outlasts a restart; only root can look in here.
 const KEPT: &str = "data/store";
 /// Packages that came with the system.
-const BUILT_IN: &str = "usr/share/azzros/packages";
+const BUILT_IN: &str = "usr/share/sigeros/packages";
 
 pub struct Entry { pub control: Control, path: String, size: u64, sha256: String }
 
@@ -51,7 +51,7 @@ impl Store {
         let own = fs::read_to_string(dpkg::root().join(CHOSEN)).unwrap_or_default();
         let server = if own.trim().is_empty() { SOURCE } else { &own }.trim().trim_end_matches('/').to_string();
         #[allow(unused_mut)] let mut key = KEY.to_string();
-        // Tests bring a store of their own. On AzzrOS nothing can replace the key.
+        // Tests bring a store of their own. On SigerOS nothing can replace the key.
         #[cfg(not(target_os = "linux"))] if let Ok(k) = fs::read_to_string(dpkg::root().join("etc/store-key.asc")) { key = k }
         Store { sys: dpkg::system(), key, server }
     }
@@ -73,7 +73,7 @@ impl Store {
     fn fetch_list(&self) -> Result<String, String> {
         let signed = String::from_utf8(self.small(&format!("{}/InRelease", repo::STORE_SUITE), 1 << 20)?).map_err(|_| "the list of programs is damaged")?;
         let (size, sum) = repo::index_of(&signed, &self.key)?;
-        let serial = |t: &str| t.lines().find_map(|l| l.strip_prefix("AzzrOS-Serial: ")?.trim().parse::<u64>().ok()).unwrap_or(0);
+        let serial = |t: &str| t.lines().find_map(|l| l.strip_prefix("SigerOS-Serial: ").or_else(|| l.strip_prefix("AzzrOS-Serial: "))?.trim().parse::<u64>().ok()).unwrap_or(0);
         let new = serial(&pgp::verified(&signed, &self.key)?);
         // Someone in between could send an old list, to bring back a program that was withdrawn.
         let last = self.at(KEPT).join("serial");

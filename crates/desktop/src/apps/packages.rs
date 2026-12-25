@@ -1,10 +1,11 @@
 //! Installs a package that was opened, and lists the installed ones so that they can be removed.
 //! It has no rights of its own: `dpkg` does the work, and lets in only what the App Store has approved.
-use crate::{app::*, gate, gfx::*, icons, programs};
+use crate::{app::*, gate, gfx::*, icons, programs, siger};
 use deb::{Control, Problem, System};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 enum Job { Install(String, JoinHandle<Result<(), Refusal>>), Remove(String, JoinHandle<Result<(), Refusal>>) }
 /// Why nothing happened: the package is not in the App Store, or something else, in words.
@@ -14,7 +15,7 @@ pub struct Packages {
     /// The package that was opened, and what it says about itself.
     offer: Option<(PathBuf, Control, bool)>, error: Option<String>,
     /// It is not in the App Store, but could be sent there.
-    unknown: bool, list: Vec<Control>, asked: Option<usize>, job: Option<Job>, scroll: i32, w: i32, h: i32,
+    unknown: bool, list: Vec<Control>, asked: Option<usize>, job: Option<Job>, /** When it began, and how much of the siger shines meanwhile. */ since: Instant, shine: usize, scroll: i32, w: i32, h: i32,
 }
 
 const ROW: i32 = 58;
@@ -26,7 +27,7 @@ fn explain(p: &Problem) -> String {
     match p {
         Problem::Io(e) => trf("Paket ini tidak bisa dipakai: {}", e),
         Problem::Architecture(a) => trf("Paket ini dibuat untuk prosesor {}.", a),
-        Problem::Needs(d) => trf("Paket ini membutuhkan {}, yang tidak ada di AzzrOS.", d),
+        Problem::Needs(d) => trf("Paket ini membutuhkan {}, yang tidak ada di SigerOS.", d),
         Problem::Taken { path, .. } => trf("Paket ini ingin mengganti berkas milik yang lain: /{}", path),
         Problem::NeededBy(p) => trf("Masih dibutuhkan oleh {}.", p),
         Problem::NotInstalled(p) => trf("{} tidak terpasang.", p),
@@ -46,7 +47,7 @@ fn dpkg(how: &str, what: &std::ffi::OsStr) -> Result<(), Refusal> {
 
 impl Packages {
     pub fn new(path: Option<PathBuf>) -> Self {
-        let mut p = Packages { offer: None, error: None, unknown: false, list: system().installed(), asked: None, job: None, scroll: 0, w: 520, h: 400 };
+        let mut p = Packages { offer: None, error: None, unknown: false, list: system().installed(), asked: None, job: None, since: Instant::now(), shine: 0, scroll: 0, w: 520, h: 400 };
         if let Some(f) = path {
             match deb::info(&f) {
                 Ok((c, scripts)) => { if let Err(e) = system().check(&c) { p.error = Some(explain(&e)) } p.offer = Some((f, c, scripts)) }
@@ -60,7 +61,7 @@ impl Packages {
     fn row_button(&self, i: usize) -> Rect { let r = self.row(i); rect(r.right() - 112, r.y + 11, 100, 30) }
     fn install(&mut self) {
         if self.job.is_some() || self.error.is_some() { return }
-        if let Some((f, c, _)) = &self.offer { let f = f.clone(); self.job = Some(Job::Install(c.name().into(), std::thread::spawn(move || dpkg("-i", f.as_os_str())))) }
+        if let Some((f, c, _)) = &self.offer { let f = f.clone(); (self.since, self.shine) = (Instant::now(), 0); self.job = Some(Job::Install(c.name().into(), std::thread::spawn(move || dpkg("-i", f.as_os_str())))) }
     }
     /// Hand the package to the App Store's window, which can send it in.
     fn send(&mut self, cx: &mut Cx) {
@@ -104,17 +105,18 @@ impl App for Packages {
             c.text_in(rect(112, 52, c.w - 130, 20), Face::Ui, 13.0, t.dim, &trf("Versi {}", v));
             c.text_in(rect(112, 72, c.w - 130, 20), Face::Ui, 13.0, t.dim, &human(p.size()));
             let (a, b) = two_lines(Face::Ui, 14.0, p.summary(), c.w - 48);
-            c.text_in(rect(24, 112, c.w - 48, 20), Face::Ui, 14.0, t.text, &a);
-            c.text_in(rect(24, 132, c.w - 48, 20), Face::Ui, 14.0, t.text, &b);
-            c.text_in(rect(24, 164, c.w - 48, 20), Face::Ui, 12.0, t.dim, &trf("Pembuat: {}", p.get("Maintainer")));
-            let mut y = 192;
+            siger::rule(c, 24, 111, c.w - 48);
+            c.text_in(rect(24, 128, c.w - 48, 20), Face::Ui, 14.0, t.text, &a);
+            c.text_in(rect(24, 148, c.w - 48, 20), Face::Ui, 14.0, t.text, &b);
+            c.text_in(rect(24, 176, c.w - 48, 20), Face::Ui, 12.0, t.dim, &trf("Pembuat: {}", p.get("Maintainer")));
+            let mut y = 202;
             let mut note = |c: &mut Canvas, col, s: &str| { let (a, b) = two_lines(Face::Ui, 13.0, s, c.w - 48); for l in [a, b] { if !l.is_empty() { c.text_in(rect(24, y, c.w - 48, 20), Face::Ui, 13.0, col, &l); y += 20 } } y += 6 };
             if let Some(e) = &self.error { note(c, 0xffd9484d, e) } else {
                 note(c, t.dim, tr("Program dari paket bisa membaca dan mengubah berkas Anda. Pasang hanya dari sumber yang Anda percaya."));
                 if *scripts { note(c, t.dim, tr("Skrip pemasangan di dalam paket ini tidak dijalankan.")) }
             }
             let (no, yes) = self.buttons();
-            if self.job.is_some() { c.text_in(rect(24, no.y, 200, 32), Face::Ui, 13.0, t.dim, tr("Sedang memasang…")) }
+            if self.job.is_some() { siger::gold(c, 54, no.y + 30, 60, self.shine); c.text_in(rect(96, no.y, c.w - 120, 32), Face::Ui, 13.0, t.dim, tr("Sedang memasang…")) }
             else {
                 button(c, no, tr(if self.error.is_some() { "Tutup" } else { "Batal" }), false);
                 if self.unknown { button(c, yes, tr("Kirim"), true) }
@@ -154,7 +156,10 @@ impl App for Packages {
     }
     fn resized(&mut self, w: i32, h: i32) { (self.w, self.h) = (w, h) }
     fn busy(&self) -> bool { self.job.is_some() }
-    fn idle(&mut self, cx: &mut Cx) -> bool { self.finish(cx) }
+    fn idle(&mut self, cx: &mut Cx) -> bool {
+        let n = siger::turning(self.since.elapsed().as_millis());
+        self.finish(cx) || std::mem::replace(&mut self.shine, n) != n
+    }
     /// Half a package is worse than waiting a second.
     fn may_close(&mut self) -> bool { self.job.is_none() }
 }

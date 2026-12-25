@@ -6,7 +6,7 @@ Needs openssl and QEMU. Builds its own image and packages, with a signing key th
 import concurrent.futures, glob, http.server, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TMP = tempfile.mkdtemp(prefix="azzros-update-")
+TMP = tempfile.mkdtemp(prefix="sigeros-update-")
 FW = next(p for p in ("/opt/homebrew/share/qemu/edk2-aarch64-code.fd", "/usr/local/share/qemu/edk2-aarch64-code.fd", "/usr/share/AAVMF/AAVMF_CODE.fd") if os.path.exists(p))
 MAC = sys.platform == "darwin"
 TARGET = "aarch64-unknown-linux-musl"
@@ -26,11 +26,11 @@ def build():
 
     def system(v):
         # A directory each, so that neither has to be built again when nothing has changed.
-        run("cargo", "build", "--release", "-p", "os", "--target", TARGET, AZZROS_VERSION=v, CARGO_TARGET_DIR=f"target/test-{v}", **fast)
+        run("cargo", "build", "--release", "-p", "os", "--target", TARGET, SIGEROS_VERSION=v, CARGO_TARGET_DIR=f"target/test-{v}", **fast)
         shutil.copy(f"{ROOT}/target/test-{v}/{TARGET}/release/amros", f"{TMP}/amros-{v}")
 
     jobs = [lambda: system("0.1.0"), lambda: system("0.1.1"),
-        lambda: run("rustc", "-O", "-C", "strip=symbols", "-C", "panic=abort", "--target", TARGET, "-C", "linker=rust-lld", "-o", f"{TMP}/amros-broken", "tests/broken/init.rs", AZZROS_VERSION="0.1.2"),
+        lambda: run("rustc", "-O", "-C", "strip=symbols", "-C", "panic=abort", "--target", TARGET, "-C", "linker=rust-lld", "-o", f"{TMP}/amros-broken", "tests/broken/init.rs", SIGEROS_VERSION="0.1.2"),
         lambda: run("cargo", "build", "--release", "--target", "aarch64-unknown-uefi", "--manifest-path", "crates/loader/Cargo.toml", CARGO_TARGET_DIR="target/loader"),
         lambda: run("cargo", "build", "--release", "-p", "mkimage", "-p", "mkrepo", CARGO_TARGET_DIR="target/tools", CARGO_PROFILE_RELEASE_STRIP="false", CARGO_PROFILE_RELEASE_LTO="off")]
     with concurrent.futures.ThreadPoolExecutor(3) as ex:
@@ -50,7 +50,7 @@ def prepare():
     vm = VM("base", "new")
     try:
         at = 0
-        for q, a in ((r"Computer name \[.*?\]: ", "azzros"), (r"UTC \[7\]: ", ""), (r"full name: ", "Budi Santoso"), (r"User name \[\w+\]: ", ""), (r"New password: ", PASSWORD), (r"Repeat it: ", PASSWORD)):
+        for q, a in ((r"Computer name \[.*?\]: ", "sigeros"), (r"UTC \[7\]: ", ""), (r"full name: ", "Budi Santoso"), (r"User name \[\w+\]: ", ""), (r"New password: ", PASSWORD), (r"Repeat it: ", PASSWORD)):
             at = vm.answer(q, a, at, 60)
         vm.up(0)
         vm.sh("echo kopi-susu | useradd -P -c 'Sari Dewi' sari; usermod --autologin yes budi")
@@ -130,7 +130,7 @@ class VM:
         for n in ("ser", "qmp"):
             if os.path.exists(f"{TMP}/{self.name}.{n}"):
                 os.unlink(f"{TMP}/{self.name}.{n}")
-        self.p = subprocess.Popen(["qemu-system-aarch64", "-name", f"azzros-test-{self.name}", "-M", "virt", "-accel", "hvf" if MAC else "tcg", "-cpu", "host" if MAC else "max", "-smp", "2", "-m", "512", "-bios", FW,
+        self.p = subprocess.Popen(["qemu-system-aarch64", "-name", f"sigeros-test-{self.name}", "-M", "virt", "-accel", "hvf" if MAC else "tcg", "-cpu", "host" if MAC else "max", "-smp", "2", "-m", "512", "-bios", FW,
             "-drive", f"file={self.disk},format=raw,if=virtio", "-nic", "user,model=virtio-net-pci", "-device", "virtio-gpu-pci,xres=1280,yres=800", "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet",
             "-display", "none", "-serial", f"unix:{TMP}/{self.name}.ser,server=on,wait=off", "-qmp", f"unix:{TMP}/{self.name}.qmp,server=on,wait=off"])
         self.ser = connect(f"{TMP}/{self.name}.ser")
@@ -384,7 +384,7 @@ def play(name):
     return res, time.time() - t
 
 
-LOGS = os.environ.get("LOGS") or tempfile.mkdtemp(prefix="azzros-update-logs-")
+LOGS = os.environ.get("LOGS") or tempfile.mkdtemp(prefix="sigeros-update-logs-")
 bad = False
 try:
     t = time.time()

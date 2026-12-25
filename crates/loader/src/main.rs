@@ -3,6 +3,8 @@
 #![no_main]
 extern crate alloc;
 
+mod splash;
+
 use alloc::{format, string::String, vec, vec::Vec};
 use bootstate::{Mark, Slot, Sum, LINE};
 use core::{ffi::c_void, time::Duration};
@@ -146,7 +148,8 @@ impl Updates {
     fn ask(&self) -> u8 {
         let name = |i: usize| self.slots[i].as_ref().map_or("none".into(), |s| format!("{}, kernel {}{}", s.system.as_ref().map_or("built-in system".into(), |y| format!("system {}", y.version)),
             s.kernel.as_ref().map_or("built in", |k| &k.release), if s.mark == Mark::Bad { " (failed)" } else { "" }));
-        println!("\n  1  Installed: {}\n  2  Previous:  {}\n  3  Built into the image\n\nPress a number. Starting normally in 30 seconds.", name(0), name(1));
+        splash::hide();
+        println!("SigerOS\n\n  1  Installed: {}\n  2  Previous:  {}\n  3  Built into the image\n\nPress a number. Starting normally in 30 seconds.", name(0), name(1));
         for _ in 0..600 {
             if let Some(k @ '1'..='3') = key() { return k as u8 - b'0' }
             boot::stall(Duration::from_millis(50));
@@ -159,15 +162,17 @@ fn key() -> Option<char> { match uefi::system::with_stdin(|i| i.read_key()) { Ok
 
 /// Half a second to press something. Only computers with an update installed spend it: others have nothing to choose.
 fn pressed() -> bool {
-    println!("Press a key to choose another version");
-    (0..25).any(|_| { let k = key().is_some(); if !k { boot::stall(Duration::from_millis(20)) } k })
+    splash::note("Press a key to choose another version");
+    let k = (0..25).any(|_| { let k = key().is_some(); if !k { boot::stall(Duration::from_millis(20)) } k });
+    splash::note("");
+    k
 }
 
 fn choose(image: u64) -> Choice {
     let Some(mut fs) = data_volume() else { return Choice::builtin() };
     let mut u = match Updates::open(&mut fs) { Ok(u) => u, Err(e) => { println!("Updates are not used: {e}"); return Choice::builtin() } };
     if u.slots == [None, None] { return Choice::builtin() }
-    match if pressed() { u.ask() } else { 1 } { 2 => u.previous(image), 3 => Choice::builtin(), _ => u.choose(image) }
+    match if pressed() { let n = u.ask(); splash::show(0.1); n } else { 1 } { 2 => u.previous(image), 3 => Choice::builtin(), _ => u.choose(image) }
 }
 
 /// Never start this one again by itself.
@@ -179,10 +184,12 @@ fn reject(how: &str) {
 /// Only returns when the kernel was not started.
 fn launch(c: Choice, image: u64) -> Result<(), String> {
     let mut initrd = read(cstr16!("\\amr\\initrd.zst"))?;
+    splash::progress(0.25);
     // The kernel unpacks these in order, and files in a later one replace those before.
     for part in [&c.drivers, &c.system] { while initrd.len() % 4 != 0 { initrd.push(0) } initrd.extend(part) }
     let initrd = initrd.leak();
     let kernel = match c.kernel { Some(k) => k, None => unpack(&read(cstr16!("\\amr\\kernel.zst"))?)? };
+    splash::progress(0.6);
     let options = String::from_utf8(read(cstr16!("\\amr\\cmdline.txt"))?).map_err(|_| "cmdline.txt is not text")?;
     // While an update is on trial a fault in the kernel has to end in a restart, which goes back to the previous one.
     let options = format!("{} amr.image={image} amr.boot={}{}", options.trim(), c.how, if c.how == "trial" { " panic=10 oops=panic" } else { "" });
@@ -201,6 +208,7 @@ fn launch(c: Choice, image: u64) -> Result<(), String> {
         let h = boot::install_protocol_interface(None, &DEVICE_PATH, (&raw const INITRD_PATH).cast()).map_err(|e| format!("initrd: {e}"))?;
         boot::install_protocol_interface(Some(h), &LOAD_FILE2, (file as *const InitrdFile).cast()).map_err(|e| format!("initrd: {e}"))?;
     }
+    splash::progress(0.75);
     boot::start_image(image).map_err(|e| format!("kernel came back: {e}"))
 }
 
@@ -208,7 +216,8 @@ fn start() -> Result<(), String> {
     let image = read(cstr16!("\\amr\\build.txt")).ok().and_then(|b| core::str::from_utf8(&b).ok()?.trim().parse().ok()).unwrap_or(0);
     let c = choose(image);
     let how = c.how;
-    if how != "builtin" { println!("Starting the {} version", if how == "trial" { "new" } else { how }) }
+    if how != "builtin" { splash::note(&format!("Starting the {} version", if how == "trial" { "new" } else { how })) }
+    splash::progress(0.15);
     let r = launch(c, image);
     if r.is_err() && how != "builtin" {
         // Start over from a clean state: firmware may keep parts of what was handed to the kernel.
@@ -223,7 +232,7 @@ fn start() -> Result<(), String> {
 #[entry]
 fn main() -> Status {
     if uefi::helpers::init().is_err() { return Status::ABORTED }
-    println!("amrbianos");
+    splash::show(0.05);
     if let Err(e) = start() {
         println!("Cannot start: {e}");
         boot::stall(Duration::from_secs(15));

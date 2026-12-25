@@ -134,7 +134,7 @@ mod tests {
     }
     fn setup(name: &str) -> (Vec<u8>, Package, PathBuf) {
         let data: Vec<u8> = (0..5_000_000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
-        let d = std::env::temp_dir().join(format!("azzros-fetch-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sigeros-fetch-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         let p = Package { release: "1".into(), package: "1".into(), path: "pool/x".into(), size: data.len() as u64, sha256: hex(&Sha256::digest(&data)) };

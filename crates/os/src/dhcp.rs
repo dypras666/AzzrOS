@@ -18,8 +18,8 @@ pub fn build(kind: u8, xid: u32, mac: [u8; 6], want: Option<&Lease>) -> Vec<u8> 
         m.extend([50, 4]); m.extend(l.ip.octets());
         if let Some(s) = l.server { m.extend([54, 4]); m.extend(s.octets()) }
     }
-    m.extend([55, 4, 1, 3, 6, 51, 12, 9]);
-    m.extend(b"amrbianos");
+    m.extend([55, 4, 1, 3, 6, 51, 12, 7]);
+    m.extend(b"sigeros");
     m.push(255);
     m.resize(m.len().max(300), 0);
     m

@@ -79,7 +79,7 @@ mod tests {
     use super::*;
     #[test]
     fn both_sides_see_the_same_picture() {
-        let path = std::env::temp_dir().join(format!("azzros-mirror-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("sigeros-mirror-{}", std::process::id()));
         let path = path.to_str().unwrap();
         let (a, b) = (Mirror::create(path, unsafe { libc::getuid() }).unwrap(), Mirror::open(path).unwrap());
         let mut c = Canvas::new(5, 3);

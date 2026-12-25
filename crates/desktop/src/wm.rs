@@ -1,5 +1,5 @@
 //! Windows, menu bar, dock, launcher, and the compositor that puts them on screen.
-use crate::{app::*, apps, gate::{explain, Gate, Out, System}, gfx::*, icons, lang, programs, saver::{Kind, Saver}, wallpaper};
+use crate::{app::*, apps, gate::{explain, Gate, Out, System}, gfx::*, icons, lang, programs, saver::{Kind, Saver}, siger, wallpaper};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -623,7 +623,8 @@ impl Desktop {
         }
     }
 
-    fn confirm_rect(&self) -> Rect { rect((self.w - 380) / 2, (self.h - 170) / 2, 380, 170) }
+    fn confirm_rect(&self) -> Rect { rect((self.w - 380) / 2, (self.h - 170) / 2, 380, 176) }
+    fn confirm_area(&self) -> Rect { let r = self.confirm_rect(); Self::outer(rect(r.x, r.y - siger::ABOVE, r.w, r.h + siger::ABOVE)) }
     fn confirm_buttons(&self) -> (Rect, Rect) { let r = self.confirm_rect(); (rect(r.x + 24, r.bottom() - 52, 160, 32), rect(r.right() - 184, r.bottom() - 52, 160, 32)) }
 
     fn window_at(&self, x: i32, y: i32) -> Option<usize> {
@@ -875,7 +876,7 @@ impl Desktop {
         if let Some(m) = &self.menu { panels.push(rect(m.rect.x - 30, 0, m.rect.w + 60, m.rect.bottom() + 40)) }
         if self.launcher.is_some() { panels.push(self.launcher_area()) }
         if !self.toasts.is_empty() { panels.push(self.toast_area()) }
-        if self.confirm.is_some() { panels.push(Self::outer(self.confirm_rect())) }
+        if self.confirm.is_some() { panels.push(self.confirm_area()) }
         loop {
             let before = d;
             for p in &panels { if !p.intersect(&d).is_empty() { d = d.union(p) } }
@@ -931,7 +932,7 @@ impl Desktop {
             let r = rect(self.w - 336, BAR_H + 12 + i as i32 * 66, 320, 56);
             f.shadow(r, 13, 20, 4, 50);
             f.glass(r, 13, with_alpha(t.glass, 215));
-            icons::logo(f, r.x as f32 + 28.0, r.y as f32 + 28.0, 12.0, t.accent);
+            siger::gold(f, r.x + 28, r.y + 37, 32, siger::STEPS);
             let (a, b) = two_lines(Face::Ui, 13.0, s, r.w - 64);
             let h = if b.is_empty() { r.h } else { 26 };
             f.text_in(rect(r.x + 52, r.y + (r.h - h) / 2 - if b.is_empty() { 0 } else { 9 }, r.w - 64, h), Face::Ui, 13.0, t.text, &a);
@@ -941,12 +942,10 @@ impl Desktop {
             let (no, yes) = self.confirm_buttons();
             let r = self.confirm_rect();
             let f = &mut self.frame;
-            f.shadow(r, 14, SHADOW, 10, 110);
-            f.rrect(r, 14, t.panel);
-            f.rrect_outline(r, 14, 1.0, t.line);
+            siger::dialog(f, r);
             let (q, b) = match p { Power::Off => (tr("Matikan komputer?"), tr("Matikan")), Power::Reboot => (tr("Mulai ulang komputer?"), tr("Mulai Ulang")), Power::Logout => (tr("Keluar dari akun ini?"), tr("Keluar")) };
-            f.text(r.x + 24, r.y + 26, Face::Bold, 16.0, t.text, q);
-            f.text(r.x + 24, r.y + 58, Face::Ui, 13.0, t.dim, tr("Program yang masih berjalan akan dihentikan."));
+            f.text_center(rect(r.x + 16, r.y + siger::HEAD, r.w - 32, 24), Face::Bold, 16.0, t.text, q);
+            f.text_center(rect(r.x + 16, r.y + siger::HEAD + 28, r.w - 32, 20), Face::Ui, 13.0, t.dim, tr("Program yang masih berjalan akan dihentikan."));
             button(f, no, tr("Batal"), false);
             button(f, yes, b, true);
         }
@@ -962,7 +961,7 @@ impl Desktop {
         f.glass(rect(0, 0, self.w, BAR_H), 0, t.glass);
         for (i, r) in titles.iter().enumerate() {
             if open == Some(i) { f.rrect(rect(r.x, 3, r.w, BAR_H - 6), 5, if t.dark { 0x30ffffff } else { 0x1c000000 }) }
-            if i == 0 { icons::logo(f, r.x as f32 + 17.0, BAR_H as f32 / 2.0, 8.0, t.text) }
+            if i == 0 { siger::plain(f, r.x + 17, BAR_H / 2, 24, t.text) }
             else { f.text_center(*r, if i == 1 { Face::Bold } else { Face::Ui }, 13.0, t.text, &menus[i].0) }
         }
         let w = text_width(Face::Ui, 13.0, &self.clock);

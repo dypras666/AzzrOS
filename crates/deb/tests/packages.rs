@@ -3,7 +3,7 @@ use mkdeb::{Item, What};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn dir(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("azzros-deb-{}-{name}", std::process::id())); let _ = fs::remove_dir_all(&d); fs::create_dir_all(d.join("bin")).unwrap(); d }
+fn dir(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("sigeros-deb-{}-{name}", std::process::id())); let _ = fs::remove_dir_all(&d); fs::create_dir_all(d.join("bin")).unwrap(); d }
 fn file(path: &str, data: &str) -> Item { Item { path: path.into(), mode: if path.contains("bin/") { 0o755 } else { 0o644 }, what: What::File(data.into()) } }
 fn control(name: &str, version: &str, more: &str) -> String { format!("Package: {name}\nVersion: {version}\nArchitecture: arm64\nMaintainer: x\n{more}Description: A thing\n that does things\n") }
 fn make(at: &Path, name: &str, version: &str, more: &str, items: Vec<Item>) -> PathBuf { let p = at.join(format!("{name}_{version}.deb")); fs::write(&p, mkdeb::build(&control(name, version, more), items, 1)).unwrap(); p }
@@ -15,7 +15,7 @@ fn tree(root: &Path) -> Vec<String> {
 #[test] fn install_update_restart_remove() {
     let r = dir("life");
     let s = System::new(&r, "0.1.0");
-    let a = make(&r, "sheet", "1.0", "Depends: azzros (>= 0.1)\n", vec![file("usr/bin/sheet", "one"), file("usr/share/sheet/old", "x"), file("etc/sheet.conf", "c"), Item { path: "usr/bin/s".into(), mode: 0o777, what: What::Link("sheet".into()) }]);
+    let a = make(&r, "sheet", "1.0", "Depends: sigeros (>= 0.1)\n", vec![file("usr/bin/sheet", "one"), file("usr/share/sheet/old", "x"), file("etc/sheet.conf", "c"), Item { path: "usr/bin/s".into(), mode: 0o777, what: What::Link("sheet".into()) }]);
     let c = s.install(&a, false).unwrap();
     assert_eq!((c.name(), c.version(), c.summary(), c.size()), ("sheet", "1.0", "A thing", 4096));
     assert_eq!(tree(&r), ["etc/sheet.conf", "usr/bin/s", "usr/bin/sheet", "usr/share/sheet/old"]);
@@ -69,6 +69,8 @@ fn tree(root: &Path) -> Vec<String> {
     // A link to elsewhere and then a file "in" it.
     assert!(one("", vec![Item { path: "usr/a".into(), mode: 0, what: What::Link("/etc".into()) }, file("usr/a/passwd", "evil")]).is_err());
     assert!(one("", vec![file("usr/share/shared", "1")]).is_ok());
+    // Programs made before the system got its present name ask for the former one.
+    assert!(one("Depends: azzros (>= 0.1.0), sigeros (>= 0.1.0)\n", vec![]).is_ok());
     assert!(matches!(one("", vec![file("usr/share/shared", "2")]), Err(Problem::Taken { owner: Some(_), .. })));
     assert_eq!(fs::read_to_string(r.join("bin/amros")).unwrap(), "system");
     assert_eq!(tree(&r), ["usr/share/shared"]);

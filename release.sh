@@ -5,7 +5,7 @@
 #   ./release.sh security|patch|feature NOTE…   builds and publishes; each NOTE is one line people get to read
 set -euo pipefail
 cd "$(dirname "$0")"
-private=${AZZROS_KEY:-$HOME/.config/azzros/signing.pem}
+private=${SIGEROS_KEY:-$HOME/.config/sigeros/signing.pem}
 usage() { sed -n 's/^#   //p' "$0" >&2; exit 1; }
 PATH="$(dirname "$(rustup which cargo --toolchain stable)"):$PATH"
 export PATH CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld

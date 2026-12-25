@@ -76,7 +76,7 @@ const FILES: [(&str, u32, &str); 5] = [
     ("passwd", 0o644, "root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534:nobody:/:/bin/false\n"),
     ("group", 0o644, "root:x:0:\nsudo:x:27:\nnogroup:x:65534:\n"),
     ("shadow", 0o600, "root:*::0:99999:7:::\nnobody:*::0:99999:7:::\n"),
-    ("hostname", 0o644, "azzros\n"),
+    ("hostname", 0o644, "sigeros\n"),
     ("autologin", 0o644, ""),
 ];
 
@@ -258,7 +258,7 @@ fn today() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_
 mod tests {
     use super::*;
     fn store(name: &str) -> (Store, PathBuf) {
-        let d = std::env::temp_dir().join(format!("azzros-acc-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sigeros-acc-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         let s = Store { etc: d.join("etc"), keep: Some(d.join("data/etc")) };
         s.restore().unwrap();

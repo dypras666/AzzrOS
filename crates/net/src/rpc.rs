@@ -179,7 +179,7 @@ impl Pipe {
                 o.u32(level);
                 match level {
                     100 => { o.pointer().u32(500).pointer().text(host).u32(0); }
-                    101 => { o.pointer().u32(500).pointer().u32(10).u32(0).u32(0x9003).pointer().text(host).text("AzzrOS").u32(0); }
+                    101 => { o.pointer().u32(500).pointer().u32(10).u32(0).u32(0x9003).pointer().text(host).text("SigerOS").u32(0); }
                     _ => { o.u32(0).u32(BAD_LEVEL); }
                 }
             }
@@ -201,11 +201,11 @@ mod tests {
     fn both_ends_understand_each_other() {
         let shares = vec![Share { name: "Publik".into(), kind: DISK, note: "Berkas bersama — é".into() }, Share { name: "IPC$".into(), kind: PIPE, note: String::new() }];
         let mut p = Pipe::default();
-        p.ask(&bind(), "azzros", &shares);
+        p.ask(&bind(), "sigeros", &shares);
         assert!(bind_accepted(&p.answer));
-        p.ask(&list_shares("192.168.1.5"), "azzros", &shares);
+        p.ask(&list_shares("192.168.1.5"), "sigeros", &shares);
         assert_eq!(parse_shares(&p.answer).unwrap(), shares);
-        p.ask(&list_shares("x"), "azzros", &[]);
+        p.ask(&list_shares("x"), "sigeros", &[]);
         assert_eq!(parse_shares(&p.answer).unwrap(), []);
     }
     #[test]

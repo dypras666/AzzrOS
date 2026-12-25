@@ -6,7 +6,7 @@ use common::*;
 /// An installation from the first click to the restart, including a window that is closed on the way.
 #[test]
 fn an_update() {
-    let run = std::env::temp_dir().join(format!("azzros-run-{}", std::process::id()));
+    let run = std::env::temp_dir().join(format!("sigeros-run-{}", std::process::id()));
     std::fs::create_dir_all(&run).unwrap();
     std::env::set_var("AMR_UPDATE", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/update.sh"));
     std::env::set_var("AMR_UPDATE_RUN", &run);
@@ -19,7 +19,7 @@ fn an_update() {
     shot(&d.frame, "update-1-found");
     main(&mut d, at); // install; the stand-in leaves the report to us
     let me = std::process::id();
-    let report = |t: &str| std::fs::write(run.join("log"), format!("pid {me}\nlog Get:1 http://example.com/pool/azzros-system_0.2.1_arm64.deb system 0.2.1 [3.1 MB]\n{t}")).unwrap();
+    let report = |t: &str| std::fs::write(run.join("log"), format!("pid {me}\nlog Get:1 http://example.com/pool/sigeros-system_0.2.1_arm64.deb system 0.2.1 [3.1 MB]\n{t}")).unwrap();
     for n in [1_000_000, 1_600_000, 2_300_000] { report(&format!("stage download {} {n} 3300000\n", n / 33000)); for _ in 0..3 { settle(&mut d) } }
     shot(&d.frame, "update-2-download");
     click(&mut d, at.0 + 630, at.1 + 368); // details

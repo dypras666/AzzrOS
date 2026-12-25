@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 accounts = { path = "../accounts" }
+brand = { path = "../brand" }
 deb = { path = "../deb" }
 kit = { package = "azzros-kit", path = "../kit" }
 libc = "0.2"

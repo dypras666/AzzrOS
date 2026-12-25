@@ -12,7 +12,7 @@ fn until(d: &mut Desktop, what: &str, mut f: impl FnMut(&Desktop) -> bool) {
 }
 
 #[test] fn only_what_the_store_knows() {
-    let root = std::env::temp_dir().join(format!("azzros-packages-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("sigeros-packages-{}", std::process::id()));
     fs::create_dir_all(root.join("bin")).unwrap();
     std::env::set_var("AZZROS_ROOT", &root);
     std::env::set_var("HOME", &root);

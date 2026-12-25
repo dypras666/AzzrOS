@@ -19,7 +19,9 @@ pub const LARGE: u64 = 4 << 20;
 /// Nothing outside of these is ever written to.
 const PLACES: [&str; 8] = ["usr", "opt", "etc", "var", "srv", "bin", "sbin", "lib"];
 /// What the system itself offers to packages that depend on it.
-pub const SYSTEM: &str = "azzros";
+pub const SYSTEM: &str = "sigeros";
+/// Its name before that. Programs made then ask for it.
+pub const FORMER: &str = "azzros";
 /// What `dpkg` answers when a package did not come through the App Store. The desktop looks for this text.
 pub const UNAPPROVED: &str = "it was not submitted to the App Store";
 
@@ -135,7 +137,7 @@ impl System {
     }
     /// What packages can depend on, once the one named is not there.
     fn have(&self, without: &str) -> Vec<(String, String)> {
-        let mut v = vec![(SYSTEM.to_string(), self.version.clone())];
+        let mut v: Vec<_> = [SYSTEM, FORMER].map(|n| (n.to_string(), self.version.clone())).into();
         for c in self.installed().into_iter().filter(|c| c.name() != without) {
             for p in c.get("Provides").split(',') {
                 let (n, ver) = p.split_once('(').unwrap_or((p, ""));

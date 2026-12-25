@@ -29,7 +29,7 @@ mod tests {
     use super::*;
     #[test]
     fn identities_are_remembered() {
-        let f = std::env::temp_dir().join(format!("azzros-known-{}", std::process::id()));
+        let f = std::env::temp_dir().join(format!("sigeros-known-{}", std::process::id()));
         let f = f.to_str().unwrap();
         let _ = std::fs::remove_file(f);
         assert!(check(f, "pc", "one") && check(f, "other", "two") && check(f, "pc", "one"));

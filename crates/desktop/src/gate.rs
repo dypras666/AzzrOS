@@ -2,7 +2,7 @@
 //!
 //! All three are one flat column along the left edge of the screen. There is no blur, shadow or animation in it, and
 //! it is painted only when something in it changes, so that it is as quick on a small board as on a large one.
-use crate::{app::*, field::*, gfx::*, icons, lang, wallpaper};
+use crate::{app::*, field::*, gfx::*, lang, siger, wallpaper};
 use accounts::{Error, User};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -199,12 +199,9 @@ impl Gate {
         let (p, m) = (Self::panel(w, h), Self::margin(w));
         c.fill(p, t.bg);
         if p.w < w { c.fill(rect(p.right() - 1, 0, 1, h), t.line) }
-        let ly = if h < 660 { 30 } else { 76 };
-        icons::logo(c, m as f32 + 15.0, ly as f32, 15.0, t.accent);
-        if let Some(i) = STEPS.iter().position(|s| *s == self.page) {
-            // How far along: one stroke for each step.
-            for n in 0..STEPS.len() { c.rrect(rect(m + 46 + n as i32 * 30, ly - 2, 24, 4), 2, if n <= i { t.accent } else { t.line }) }
-        }
+        // The siger of the wizard shows how far along it is: four steps, and four groups of points.
+        let (width, bottom) = if h < 660 { (72, 52) } else { (132, 106) };
+        siger::gold(c, m + width / 2, bottom, width, STEPS.iter().position(|s| *s == self.page).map_or(siger::STEPS, |i| i + 1));
         let col = 420.min(w - 2 * m);
         if self.page == Page::Look && self.thumbs.first().is_none_or(|c| c.w != Self::thumb(col).0) { self.thumbs = (0..wallpaper::NAMES.len()).map(|i| wallpaper::draw(i, Self::thumb(col).0, Self::thumb(col).1)).collect() }
         for part in self.parts(w, h) {

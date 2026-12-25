@@ -84,14 +84,14 @@ pub fn notice(news: &str) -> Option<String> {
 
 /// "system 0.2.1, kernel 7.3.10-edge-arm64" as people know them.
 fn pretty(s: &str) -> String {
-    s.split(", ").map(|w| match w.split_once(' ') { Some(("system", v)) => format!("AzzrOS {v}"), Some(("kernel", v)) => format!("Linux {}", short(v)), _ => tr("versi bawaan").into() }).collect::<Vec<_>>().join(" + ")
+    s.split(", ").map(|w| match w.split_once(' ') { Some(("system", v)) => format!("SigerOS {v}"), Some(("kernel", v)) => format!("Linux {}", short(v)), _ => tr("versi bawaan").into() }).collect::<Vec<_>>().join(" + ")
 }
 /// "6.18.70-current-arm64" without what is the same for all of them.
 fn short(release: &str) -> &str { release.trim_end_matches("-arm64").trim_end_matches("-current") }
 
 /// Errors come in English from the command; the ones people can do something about are translated.
 fn explain(e: &str) -> String {
-    for (what, t) in [("only administrators", "Hanya admin yang boleh melakukan itu."), ("no update server", "Server pembaruan AzzrOS belum diatur."), ("without a key", "Server pembaruan AzzrOS belum diatur."), ("not enough space", "Ruang disk tidak cukup."), ("no data partition", "Tidak ada disk untuk menyimpan pembaruan."),
+    for (what, t) in [("only administrators", "Hanya admin yang boleh melakukan itu."), ("no update server", "Server pembaruan SigerOS belum diatur."), ("without a key", "Server pembaruan SigerOS belum diatur."), ("not enough space", "Ruang disk tidak cukup."), ("no data partition", "Tidak ada disk untuk menyimpan pembaruan."),
         ("signed index", "Isi unduhan tidak asli. Coba lagi nanti."), ("expected key", "Isi unduhan tidak asli. Coba lagi nanti."), ("still being tried", "Versi baru masih diuji. Coba lagi sebentar."), ("self-test", "Versi ini tidak bisa berjalan di komputer ini."),
         ("onnection", "Koneksi terputus."), ("timed out", "Koneksi terputus."), ("lookup", "Tidak ada koneksi internet."), ("resolve", "Tidak ada koneksi internet."), ("unreachable", "Tidak ada koneksi internet."), ("Try again", "Tidak ada koneksi internet.")] {
         if e.contains(what) { return trd(t).into() }
@@ -262,7 +262,7 @@ impl Updates {
 
     fn draw_offers(&self, c: &mut Canvas, w: i32) {
         let t = theme();
-        for (i, (what, o)) in [(if self.name.is_empty() { "AzzrOS" } else { &self.name }, &self.system), (tr("Kernel Linux"), &self.kernel)].into_iter().enumerate() {
+        for (i, (what, o)) in [(if self.name.is_empty() { "SigerOS" } else { &self.name }, &self.system), (tr("Kernel Linux"), &self.kernel)].into_iter().enumerate() {
             let r = row(i as i32, w);
             c.rrect_outline(r, 8, 1.0, t.line);
             let newer = o.as_ref().is_some_and(|o| o.newer);
@@ -359,23 +359,23 @@ mod tests {
     #[test] fn what_comes_next() {
         let mut u = Updates::default();
         let hear = |u: &mut Updates, t: &str| for l in t.lines() { u.hear(l) };
-        hear(&mut u, "name AzzrOS\nversion 0.2.0\nrunning 6.18.70-current-arm64\nback 0\n");
+        hear(&mut u, "name SigerOS\nversion 0.2.0\nrunning 6.18.70-current-arm64\nback 0\n");
         assert_eq!((u.next(), u.second()), ("Periksa", None));
         hear(&mut u, "system 0.2.1 700000 1 patch\nnote A.\nkernel 6.18.70-current-arm64 9 0\nchecked 5\n");
         assert_eq!((u.next(), u.chosen()), ("Pasang", [true, false]));
-        hear(&mut u, "name AzzrOS\nback 1\npending system 0.2.1\nsystem 0.2.1 700000 0 patch\n");
+        hear(&mut u, "name SigerOS\nback 1\npending system 0.2.1\nsystem 0.2.1 700000 0 patch\n");
         assert_eq!((u.next(), u.second()), ("Mulai Ulang", Some("Versi Sebelumnya")));
-        hear(&mut u, "name AzzrOS\njob 5 10 system 0.2.1, kernel 7.3.10-edge-arm64\n");
+        hear(&mut u, "name SigerOS\njob 5 10 system 0.2.1, kernel 7.3.10-edge-arm64\n");
         assert_eq!((u.next(), u.second()), ("Lanjutkan", Some("Batalkan")));
-        assert!(u.status().0.contains("AzzrOS 0.2.1 + Linux 7.3.10-edge"));
+        assert!(u.status().0.contains("SigerOS 0.2.1 + Linux 7.3.10-edge"));
         // One that failed here is not chosen by itself.
-        hear(&mut u, "name AzzrOS\nbad system 0.2.2\nsystem 0.2.2 700000 1 patch\n");
+        hear(&mut u, "name SigerOS\nbad system 0.2.2\nsystem 0.2.2 700000 1 patch\n");
         assert_eq!((u.next(), u.chosen()), ("Periksa", [false, false]));
         assert_eq!(pretty("built-in version"), "versi bawaan");
         // Others see what there is, and that somebody else has to install it.
-        hear(&mut u, "name AzzrOS\nadmin 0\nback 1\nsystem 0.2.3 700000 1 patch\n");
+        hear(&mut u, "name SigerOS\nadmin 0\nback 1\nsystem 0.2.3 700000 1 patch\n");
         assert_eq!((u.next(), u.second()), ("Periksa", None));
-        hear(&mut u, "name AzzrOS\nadmin 0\npending system 0.2.3\njob 5 10 system 0.2.3\n");
+        hear(&mut u, "name SigerOS\nadmin 0\npending system 0.2.3\njob 5 10 system 0.2.3\n");
         assert_eq!((u.next(), u.second()), ("Mulai Ulang", None));
         // Labels that reach `tr` through a variable.
         crate::lang::set_lang(1);

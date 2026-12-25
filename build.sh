@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build amrbianos. Usage: ./build.sh [vm|sbc] [kernel options]
+# Build SigerOS. Usage: ./build.sh [vm|sbc] [kernel options]
 #        ./build.sh kernel [current|edge]   use the newest Armbian kernel from now on (writes kernel.lock)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -48,4 +48,4 @@ updates=(); if [ -f update/source ]; then updates=(--update-source update/source
 # The image tool runs here, so it needs none of the size options (and stripping can fail on macOS).
 CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_LTO=off cargo run -q --release -p mkimage --target-dir target/tools -- --kernel "$kdir" --profile "$profile" ${2:+--cmdline "$2"} ${updates[@]+"${updates[@]}"} \
   --amros target/cross/aarch64-unknown-linux-musl/release/amros --loader target/loader/aarch64-unknown-uefi/release/loader.efi \
-  ${programs[@]+"${programs[@]}"} --out "build/amrbianos-$profile.img"
+  ${programs[@]+"${programs[@]}"} --out "build/sigeros-$profile.img"

@@ -28,7 +28,7 @@ fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64
     c.add("bin/amros", 0o104755, (0, 0), amros);
     c.add("init", 0o120777, (0, 0), b"/bin/amros");
     c.add("etc/build-time", 0o100644, (0, 0), format!("{now}\n").as_bytes());
-    c.add("etc/os-release", 0o100644, (0, 0), format!("NAME=amrbianos\nID=amrbianos\nVERSION_ID={}\n", env!("CARGO_PKG_VERSION")).as_bytes());
+    c.add("etc/os-release", 0o100644, (0, 0), format!("NAME=SigerOS\nID=sigeros\nVERSION_ID={}\n", env!("CARGO_PKG_VERSION")).as_bytes());
     // A kernel update picks its drivers by the same rules as this image.
     c.add("etc/kernel-release", 0o100644, (0, 0), release.as_bytes());
     c.add("etc/profile", 0o100644, (0, 0), profile.as_bytes());
@@ -37,8 +37,8 @@ fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64
         c.add("etc/update-key", 0o100644, (0, 0), u.key.as_bytes());
     }
     // Installed at the first start, and again when a newer image brings a newer one.
-    if !programs.is_empty() { for d in ["usr", "usr/share", "usr/share/azzros", "usr/share/azzros/packages"] { c.add(d, 0o40755, (0, 0), b"") } }
-    for p in programs { c.add(&format!("usr/share/azzros/packages/{}", Path::new(p).file_name().ok_or("bad file name")?.to_string_lossy()), 0o100644, (0, 0), &fs::read(p).map_err(|e| format!("{p}: {e}"))?) }
+    if !programs.is_empty() { for d in ["usr", "usr/share", "usr/share/sigeros", "usr/share/sigeros/packages"] { c.add(d, 0o40755, (0, 0), b"") } }
+    for p in programs { c.add(&format!("usr/share/sigeros/packages/{}", Path::new(p).file_name().ok_or("bad file name")?.to_string_lossy()), 0o100644, (0, 0), &fs::read(p).map_err(|e| format!("{p}: {e}"))?) }
     t.pack(mods, &mut c, |p| fs::read(root.join(p)).map_err(|e| format!("{p}: {e}")))?;
     Ok(c.finish())
 }

@@ -1,4 +1,4 @@
-use crate::{app::*, gfx::*, icons};
+use crate::{app::*, gfx::*, siger};
 
 pub struct About;
 
@@ -23,8 +23,8 @@ impl App for About {
     fn draw(&mut self, c: &mut Canvas) {
         let t = theme();
         c.fill(c.bounds(), t.panel);
-        c.blit(&icons::icon(AppKind::About, 92), c.w / 2 - 46, 18);
-        c.text_center(rect(0, 118, c.w, 30), Face::Bold, 21.0, t.text, &format!("amrbianos {}", RELEASE.1));
+        siger::gold(c, c.w / 2, 108, 144, siger::STEPS);
+        c.text_center(rect(0, 118, c.w, 30), Face::Bold, 21.0, t.text, &format!("SigerOS {}", RELEASE.1));
         c.text_center(rect(0, 147, c.w, 20), Face::Ui, 13.0, t.dim, &trf("Versi {}, kernel dari Armbian", format_args!("{} {}", env!("CARGO_PKG_VERSION"), RELEASE.0)));
         for (i, (k, v)) in facts().iter().enumerate() {
             let y = 186 + i as i32 * 27;

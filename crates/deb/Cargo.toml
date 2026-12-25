@@ -2,7 +2,7 @@
 name = "deb"
 version = "0.1.0"
 edition = "2021"
-description = "Installs and removes Debian packages on AzzrOS"
+description = "Installs and removes Debian packages on SigerOS"
 
 [dependencies]
 lzma-rust2 = { version = "0.15", default-features = false, features = ["std", "xz"] }

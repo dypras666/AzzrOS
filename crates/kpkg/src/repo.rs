@@ -14,7 +14,7 @@ pub const STORE_SUITE: &str = "dists/store";
 pub struct Package { pub release: String, pub package: String, pub path: String, pub size: u64, pub sha256: String }
 
 /// The package that holds everything of ours, and the suite it is published in.
-pub const SYSTEM: &str = "azzros-system";
+pub const SYSTEM: &str = "sigeros-system";
 pub const SYSTEM_SUITE: &str = "dists/stable";
 /// What a system package is about, most urgent first.
 pub const KINDS: [&str; 3] = ["security", "patch", "feature"];
@@ -74,10 +74,10 @@ pub fn newest(index: &str, branch: &str) -> Result<Package, String> {
 /// The newest version of the system.
 pub fn newest_system(index: &str) -> Result<Release, String> {
     index.split("\n\n").filter(|e| field(e, "Package") == Some(SYSTEM)).filter_map(|e| {
-        let kind = field(e, "AzzrOS-Kind").filter(|k| KINDS.contains(k)).unwrap_or("feature").to_string();
+        let kind = field(e, "SigerOS-Kind").filter(|k| KINDS.contains(k)).unwrap_or("feature").to_string();
         // Lines that start with a space continue the field above them; a dot stands for an empty line.
         let notes = e.lines().skip_while(|l| !l.starts_with("Description:")).skip(1).take_while(|l| l.starts_with(' ')).map(|l| l.trim().to_string()).filter(|l| l != ".").collect();
-        Some(Release { package: package(e, field(e, "Version")?)?, build: field(e, "AzzrOS-Build")?.parse().ok()?, kind, notes })
+        Some(Release { package: package(e, field(e, "Version")?)?, build: field(e, "SigerOS-Build")?.parse().ok()?, kind, notes })
     }).max_by_key(|r| (numbers(&r.package.release), r.build)).ok_or_else(|| "no system package found".into())
 }
 
@@ -92,8 +92,8 @@ mod tests {
         assert!(newest(&t, "current").is_err());
     }
     #[test] fn system_entry() {
-        let e = |v: &str, more: &str| format!("Package: azzros-system\nVersion: {v}\nAzzrOS-Build: 5\nFilename: pool/x\nSize: 5\nSHA256: {}\n{more}", "a".repeat(64));
-        let t = [e("0.2.9", ""), e("0.2.10", "AzzrOS-Kind: patch\nDescription: AzzrOS\n Fixes one thing.\n .\n And another.\nHomepage: x\n"), e("0.3/..", "")].join("\n");
+        let e = |v: &str, more: &str| format!("Package: sigeros-system\nVersion: {v}\nSigerOS-Build: 5\nFilename: pool/x\nSize: 5\nSHA256: {}\n{more}", "a".repeat(64));
+        let t = [e("0.2.9", ""), e("0.2.10", "SigerOS-Kind: patch\nDescription: SigerOS\n Fixes one thing.\n .\n And another.\nHomepage: x\n"), e("0.3/..", "")].join("\n");
         let r = newest_system(&t).unwrap();
         assert_eq!((r.package.release.as_str(), r.build, r.kind.as_str(), r.notes), ("0.2.10", 5, "patch", vec!["Fixes one thing.".to_string(), "And another.".into()]));
         assert!(newest_system("Package: other\n").is_err());

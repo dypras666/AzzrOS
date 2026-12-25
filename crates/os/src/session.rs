@@ -160,7 +160,7 @@ fn login() -> R {
         }
     }
     loop {
-        println!("\nAzzrOS on {}\n", s.host());
+        println!("\nSigerOS on {}\n", s.host());
         if s.users().is_empty() {
             println!("Nobody has an account here yet. This one will be the administrator.");
             if let Err(e) = first_account() { println!("\n{e}"); std::thread::sleep(Duration::from_secs(1)) }

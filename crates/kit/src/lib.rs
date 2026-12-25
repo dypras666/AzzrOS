@@ -1,4 +1,4 @@
-//! What a program needs to have a window on the AzzrOS desktop: a canvas with fonts, the look of the
+//! What a program needs to have a window on the SigerOS desktop: a canvas with fonts, the look of the
 //! interface, and the connection to the desktop. The desktop itself is built on the first two.
 //!
 //! A program runs as its own process, so that nothing it does can take the desktop down with it.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Boot build/amrbianos-test.img in QEMU and use it: wizard, accounts, serial shell, mouse, keyboard, disk, network, sharing.
+"""Boot build/sigeros-test.img in QEMU and use it: wizard, accounts, serial shell, mouse, keyboard, disk, network, sharing.
 That image is the normal one plus a serial console:
-  ./build.sh vm "loglevel=4 console=tty0 console=ttyAMA0 panic=10" && mv build/amrbianos-vm.img build/amrbianos-test.img
+  ./build.sh vm "loglevel=4 console=tty0 console=ttyAMA0 panic=10" && mv build/sigeros-vm.img build/sigeros-test.img
 Pictures go to the directory given as the first argument. After it, name scenarios to run only those: fresh, session,
 upgrade, packages, clock and off (the two screen savers), and kernel, which is left out otherwise because it downloads about
 90 MB. They run at the same time, half a gigabyte of memory each; on a busy computer name one or two."""
@@ -146,7 +146,7 @@ class VM:
 
     def login(self, name, password, root=False):
         """Log in on the serial line, and become root there if asked to."""
-        at = self.answer(r"login: ", name, 40, self.log.rfind("AzzrOS on") if "AzzrOS on" in self.log else 0)
+        at = self.answer(r"login: ", name, 40, self.log.rfind("SigerOS on") if "SigerOS on" in self.log else 0)
         at = self.answer(r"Password: ", password, 10, at)
         self.wait(r"\$\x1b\[0m ", 20, at)
         if root:
@@ -226,7 +226,7 @@ def fresh(dir):
 
         vm = VM(dir)
         vm.wait(r"desktop: 1280x800 ready"); vm.login("budi", "rahasia", root=True)
-        c, o = vm.sh("cat /home/budi/pribadi.txt /etc/hostname"); check("rahasia-budi" in o and "azzros" in o, "files and accounts survive a restart")
+        c, o = vm.sh("cat /home/budi/pribadi.txt /etc/hostname"); check("rahasia-budi" in o and "sigeros" in o, "files and accounts survive a restart")
         c, o = vm.sh("ps | grep 'amros desktop'"); pid = re.search(r"(\d+) .*/amros desktop", o)[1]
         check("1000" in vm.sh(f"grep Uid /proc/{pid}/status")[1], "automatic login"); vm.shot("vm-8-automatic")
         check("not properly unmounted" not in vm.sh("dmesg")[1], "disk was cleanly unmounted")
@@ -247,7 +247,7 @@ def session(dir):
     """Using the desktop, locking it, and logging in and out."""
     vm = VM(dir)
     try:
-        vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+        vm.console("sigeros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
         vm.sh("echo kopi-susu | useradd -P -c 'Sari Dewi' sari")
         # The wizard notices within a minute that it is no longer needed; starting the desktop again is quicker.
         c, o = vm.sh("ps | grep 'amros desktop'"); at = len(vm.log); vm.sh("kill " + re.search(r"(\d+) .*/amros desktop", o)[1])
@@ -312,7 +312,7 @@ def sharing(dir):
     a, b = VM(dir, f",hostfwd=tcp:127.0.0.1:{files}-:445,hostfwd=tcp:127.0.0.1:{screen}-:5900"), VM(f"{dir}/b")
     try:
         for vm in (a, b):
-            vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+            vm.console("sigeros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
             c, o = vm.sh("ps | grep 'amros desktop'"); at = len(vm.log); vm.sh("kill " + re.search(r"(\d+) .*/amros desktop", o)[1])
             vm.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(1); vm.type("rahasia\n"); time.sleep(2)
             vm.wait(r"net: \w+ has 10\.0\.2\.15"); vm.click(*dock_of(vm)(5)); time.sleep(0.8)
@@ -353,7 +353,7 @@ def left_alone(dir, saver="clock"):
     """Nobody touches the computer for a minute: it locks itself, and what is on the screen then costs next to nothing."""
     vm = VM(dir)
     try:
-        vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+        vm.console("sigeros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
         vm.sh(f"mkdir -p /home/budi/.config; echo idle_minutes=1 > /home/budi/.config/desktop.conf; echo screensaver={saver} >> /home/budi/.config/desktop.conf")
         at = len(vm.log); vm.sh("kill " + vm.desktop())
         vm.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(1); vm.type("rahasia\n"); time.sleep(2)
@@ -438,7 +438,7 @@ def packages(dir):
     port = serve({"besar.deb": deb("besar", "1", [("usr/lib/besar/echo", program)]), "contoh.deb": deb("contoh", "1", [("usr/bin/contoh", b"halo"), ("usr/share/applications/contoh.desktop", entry)])})
     vm = VM(dir)
     try:
-        vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+        vm.console("sigeros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
         vm.wait(r"net: \w+ has 10\.0\.2\.15"); vm.sh("echo kopi-susu | useradd -P -c Sari sari")
         c, o = vm.sh(f"cd /home/budi/Unduhan; wget http://10.0.2.2:{port}/contoh.deb -O contoh.deb; wget http://10.0.2.2:{port}/besar.deb -O /tmp/besar.deb; chmod 644 /tmp/besar.deb; cd /")
         c, o = vm.sh("ls -l /tmp/besar.deb && ls -l /home/budi/Unduhan/contoh.deb"); check(c == 0, "two packages are downloaded", "" if c == 0 else o)
@@ -458,7 +458,7 @@ def packages(dir):
         vm.key("ret"); time.sleep(3); vm.shot("deb-1-refused"); check("contoh" not in vm.sh("dpkg -l")[1], "the window installs only what the App Store knows")
         c, o = vm.sh("dpkg -i --force-bad-verify /home/budi/Unduhan/contoh.deb; store source http://10.0.2.2:9; su sari -c 'store source'"); check("contoh 1 installed" in o and "10.0.2.2:9" in o, "everybody can see which server was chosen", o.strip().replace("\n", " | "))
 
-        at = len(vm.log); vm.ser.sendall(b"reboot\r"); vm.wait(r"AzzrOS on", 40, at); vm.login("budi", "rahasia", root=True)
+        at = len(vm.log); vm.ser.sendall(b"reboot\r"); vm.wait(r"SigerOS on", 40, at); vm.login("budi", "rahasia", root=True)
         check(all(n in vm.sh("dpkg -l; ls /usr/share/applications")[1] for n in ("besar", "contoh.desktop")), "programs are there after a restart"); usable("after a restart")
         c, o = vm.sh("su sari -c 'store source'"); check("10.0.2.2:9" in o, "the chosen server too", o.strip())
         c, o = vm.sh("dpkg -r besar contoh; dpkg -l; ls /data/packages /run/packages /usr/lib"); check("besar removed" in o and "besar.d" not in o and "contoh.deb" not in o, "removed without a trace", o.strip().replace("\n", " | "))
@@ -471,7 +471,7 @@ def kernel_updates(dir):
     """An administrator who is not root replaces the kernel; the new one is kept only if it works."""
     vm = VM(dir)
     try:
-        vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+        vm.console("sigeros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
         vm.wait(r"net: \w+ has 10\.0\.2\.15")
         c, o = vm.sh("su budi -c 'kernel check edge'", 60); check(c == 0 and re.search(r"available: +kernel 7\.", o) and "update install --edge" in o, "a newer kernel is found", o.strip().split("\n")[-1])
         t = time.time(); c, o = vm.sh("su budi -c 'id -u; kernel update edge'", 300); check(c == 0 and "1000" in o and "is installed" in o, "an administrator can install it", f"{time.time() - t:.0f}s")
@@ -486,7 +486,7 @@ def kernel_updates(dir):
 
 
 def restart(vm):
-    at = len(vm.log); vm.ser.sendall(b"reboot\r"); vm.wait(r"AzzrOS on", 40, at); vm.login("budi", "rahasia", root=True)
+    at = len(vm.log); vm.ser.sendall(b"reboot\r"); vm.wait(r"SigerOS on", 40, at); vm.login("budi", "rahasia", root=True)
     return at
 
 
@@ -550,7 +550,7 @@ def scenario(f):
     """Give a function a new computer with an empty disk."""
     def run(_):
         with tempfile.TemporaryDirectory(prefix="amr-vm-") as dir:
-            shutil.copy(f"{ROOT}/build/amrbianos-test.img", f"{dir}/disk.img")
+            shutil.copy(f"{ROOT}/build/sigeros-test.img", f"{dir}/disk.img")
             os.truncate(f"{dir}/disk.img", 1 << 30)
             f(dir)
     run.__name__ = f.__name__

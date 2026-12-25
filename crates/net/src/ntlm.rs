@@ -99,7 +99,7 @@ impl Client {
 
         const HEAD: usize = 88;
         let (mut head, mut body) = (b"NTLMSSP\0\x03\0\0\0".to_vec(), Vec::<u8>::new());
-        for part in [&lm[..], &[&proof[..], &blob].concat(), &utf16(domain), &utf16(name), &utf16("AZZROS"), &sealed] {
+        for part in [&lm[..], &[&proof[..], &blob].concat(), &utf16(domain), &utf16(name), &utf16("SIGEROS"), &sealed] {
             let n = (part.len() as u16).to_le_bytes();
             head.extend([n, n].concat());
             head.extend(((HEAD + body.len()) as u32).to_le_bytes());

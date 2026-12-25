@@ -70,7 +70,7 @@ pub fn attach() -> io::Result<()> {
         eprintln!("disk: preparing {dev}");
         if let Err(e) = grow(&part) { eprintln!("disk: keeping the original size: {e}") }
         let f = OpenOptions::new().read(true).write(true).open(&dev)?;
-        fatfs::format_volume(&f, fatfs::FormatVolumeOptions::new().volume_label(*b"AMRBIANOS  "))?;
+        fatfs::format_volume(&f, fatfs::FormatVolumeOptions::new().volume_label(*b"SIGEROS    "))?;
         f.sync_all()?;
     }
     fs::create_dir_all("/data")?;
