@@ -30,6 +30,7 @@ The desktop takes on the size of the QEMU window, full screen included.
 | ⌘ N / W / M / Q | New / close / minimise / quit |
 | ⌘ C / V / X / Z / S | Copy / paste / cut / undo / save |
 | ⌘ L | Lock the screen |
+| Right click in Files | Open, copy, cut, paste and more; Ctrl C / X / V work there too |
 
 ⌘ is the Super/Windows key; Alt works too. Drag a window to the left, right or top edge to tile it.
 

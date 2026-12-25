@@ -38,7 +38,7 @@ pub enum Event {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Power { Off, Reboot, Logout }
 
-pub enum Action { Open(AppKind, Option<PathBuf>), Close, Toast(String), SettingsChanged, Restart }
+pub enum Action { Open(AppKind, Option<PathBuf>), Close, Toast(String), SettingsChanged, Restart, /** Show the first of the app's own menus at the pointer. */ ContextMenu }
 
 pub struct Cx<'a> { pub actions: Vec<Action>, pub clipboard: &'a mut String, pub settings: &'a mut Settings }
 

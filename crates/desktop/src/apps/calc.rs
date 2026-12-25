@@ -1,14 +1,27 @@
-use crate::{app::*, gfx::*, lang::decimal};
+use crate::{app::*, gfx::*, lang::{decimal, lang, thousands}};
 
-pub struct Calc { expr: String, result: Option<String>, hover: Option<usize>, w: i32, h: i32 }
-impl Default for Calc { fn default() -> Self { Calc { expr: String::new(), result: None, hover: None, w: 264, h: 334 } } }
+/// `expr` and `result` are kept without thousands marks: those are only added when drawing.
+pub struct Calc { expr: String, result: Option<String>, rupiah: bool, hover: Option<usize>, w: i32, h: i32 }
+impl Default for Calc { fn default() -> Self { Calc { expr: String::new(), result: None, rupiah: lang() == 0, hover: None, w: 264, h: 334 } } }
 
 const KEYS: [&str; 20] = ["C", "(", ")", "÷", "7", "8", "9", "×", "4", "5", "6", "−", "1", "2", "3", "+", "0", ",", "⌫", "="];
+/// The switch for amounts in rupiah, numbered after the keys.
+const RP: usize = KEYS.len();
 
 impl Calc {
     fn cell(&self, i: usize) -> Rect {
+        if i == RP { return rect(12, 11, 38, 24) }
         let (cw, ch) = ((self.w - 50) / 4, (self.h - 140) / 5);
         rect(10 + (i as i32 % 4) * (cw + 10), 96 + (i as i32 / 4) * (ch + 8), cw, ch)
+    }
+    fn hit(&self, x: i32, y: i32) -> Option<usize> { (0..=RP).find(|i| self.cell(*i).contains(x, y)) }
+    /// The large line, and the sum above it once there is a result.
+    fn lines(&self) -> (String, Option<String>) {
+        let expr = if self.expr.is_empty() { "0".into() } else if self.rupiah { group(&self.expr) } else { self.expr.clone() };
+        match &self.result {
+            Some(r) => (eval(r).filter(|_| self.rupiah).map_or(r.clone(), rupiah), Some(expr)),
+            None => (expr, None),
+        }
     }
     fn press(&mut self, k: &str) {
         // After "=", a digit starts afresh and an operator carries on from the result.
@@ -28,16 +41,21 @@ impl App for Calc {
     fn draw(&mut self, c: &mut Canvas) {
         let t = theme();
         c.fill(c.bounds(), t.panel);
-        let big = self.result.as_deref().unwrap_or(if self.expr.is_empty() { "0" } else { &self.expr });
-        if self.result.is_some() { let w = text_width(Face::Ui, 14.0, &self.expr).min(c.w - 30); c.text_in(rect(c.w - 16 - w, 14, w, 20), Face::Ui, 14.0, t.dim, &self.expr) }
+        let (big, sum) = self.lines();
+        if let Some(s) = sum { let w = text_width(Face::Ui, 14.0, &s).min(c.w - 76); c.text_in(rect(c.w - 16 - w, 14, w, 20), Face::Ui, 14.0, t.dim, &s) }
+        let r = self.cell(RP);
+        let key = if t.dark { 0xff3f4148 } else { 0xffffffff };
+        c.rrect(r, 7, if self.rupiah { t.accent } else { key });
+        if self.hover == Some(RP) { c.rrect(r, 7, if self.rupiah { 0x20ffffff } else { t.hover }) }
+        c.text_center(r, Face::Ui, 13.0, if self.rupiah { 0xffffffff } else { t.dim }, "Rp");
         let mut size = 36.0;
-        while size > 15.0 && text_width(Face::Ui, size, big) > c.w - 32 { size -= 1.0 }
-        let w = text_width(Face::Ui, size, big).min(c.w - 24);
-        c.text_in(rect(c.w - 16 - w, 36, w, 48), Face::Ui, size, t.text, big);
+        while size > 15.0 && text_width(Face::Ui, size, &big) > c.w - 32 { size -= 1.0 }
+        let w = text_width(Face::Ui, size, &big).min(c.w - 24);
+        c.text_in(rect(c.w - 16 - w, 36, w, 48), Face::Ui, size, t.text, &big);
         for (i, k) in KEYS.iter().enumerate() {
             let r = self.cell(i);
             let op = i % 4 == 3;
-            let bg = if op { t.accent } else if t.dark { 0xff3f4148 } else { 0xffffffff };
+            let bg = if op { t.accent } else { key };
             c.rrect(r, 10, bg);
             if self.hover == Some(i) { c.rrect(r, 10, if op { 0x20ffffff } else { t.hover }) }
             let fg = if op { 0xffffffff } else { t.text };
@@ -50,12 +68,14 @@ impl App for Calc {
     }
     fn event(&mut self, e: Event, _cx: &mut Cx) -> bool {
         match e {
-            Event::Down { x, y, .. } => match (0..20).find(|i| self.cell(*i).contains(x, y)) { Some(i) => { self.press(KEYS[i]); true } None => false },
-            Event::Move { x, y, .. } => { let n = (0..20).find(|i| self.cell(*i).contains(x, y)); let ch = n != self.hover; self.hover = n; ch }
+            Event::Down { x, y, .. } => match self.hit(x, y) { Some(RP) => { self.rupiah = !self.rupiah; true } Some(i) => { self.press(KEYS[i]); true } None => false },
+            Event::Move { x, y, .. } => { let n = self.hit(x, y); let ch = n != self.hover; self.hover = n; ch }
             Event::Leave => self.hover.take().is_some(),
             Event::Key { key, mods } if !mods.cmd && !mods.ctrl => {
                 match key {
                     Key::Enter => self.press("="), Key::Backspace => self.press("⌫"), Key::Esc | Key::Delete => self.press("C"),
+                    // The marks between thousands appear by themselves, so typing one adds nothing.
+                    Key::Char(ch) if self.rupiah && ch == thousands() => return false,
                     Key::Char(ch) => match ch {
                         '*' => self.press("×"), '/' => self.press("÷"), '-' => self.press("−"), '.' | ',' => self.press(","), '=' => self.press("="),
                         '0'..='9' | '+' | '(' | ')' => self.press(ch.encode_utf8(&mut [0; 4])), _ => return false,
@@ -76,6 +96,26 @@ pub fn format(v: f64) -> String {
         s.trim_end_matches('0').trim_end_matches('.').to_string()
     };
     if s == "-0" { "0".into() } else { s.replace('.', decimal().encode_utf8(&mut [0; 4])) }
+}
+
+/// Put a mark between the thousands of every number in `s`, which has none yet.
+fn group(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let (mut out, mut whole) = (String::new(), true);
+    for (i, ch) in c.iter().enumerate() {
+        if !ch.is_ascii_digit() { whole = !matches!(ch, ',' | '.' | 'e') }
+        else if whole && i > 0 && c[i - 1].is_ascii_digit() && c[i..].iter().take_while(|c| c.is_ascii_digit()).count() % 3 == 0 { out.push(thousands()) }
+        out.push(*ch);
+    }
+    out
+}
+
+/// An amount of money: Rp1.500.000, or Rp3.333,33 when there are cents.
+fn rupiah(v: f64) -> String {
+    let n = v.abs();
+    // Less than half a cent is not nothing: show it in full.
+    let s = if n > 0.0 && n < 0.005 { format(n) } else { let s = format!("{n:.2}"); s.strip_suffix(".00").unwrap_or(&s).replace('.', decimal().encode_utf8(&mut [0; 4])) };
+    format!("{}Rp{}", if v < 0.0 { "-" } else { "" }, group(&s))
 }
 
 /// Evaluate + - * / and brackets; both `,` and `.` are decimal marks.
@@ -113,5 +153,34 @@ mod tests {
         assert_eq!(format(0.1 + 0.2), "0,3");
         assert_eq!(format(100.0), "100");
         assert!(eval(&"(".repeat(5000)).is_none());
+    }
+    #[test] fn thousands_are_marked() {
+        for (a, b) in [("999", "999"), ("1000", "1.000"), ("1500000×2+12345,67891", "1.500.000×2+12.345,67891"), ("(100000", "(100.000"), ("1,5e20", "1,5e20")] { assert_eq!(group(a), b) }
+        for (v, s) in [(0.0, "Rp0"), (1.5e6, "Rp1.500.000"), (1e4 / 3.0, "Rp3.333,33"), (2500.5, "Rp2.500,50"), (-75000.0, "-Rp75.000"), (999.999, "Rp1.000"), (0.001, "Rp0,001")] { assert_eq!(rupiah(v), s) }
+        crate::lang::set_lang(1);
+        assert_eq!(rupiah(1234567.5), "Rp1,234,567.50");
+        crate::lang::set_lang(0);
+    }
+    #[test] fn a_sum_in_rupiah() {
+        let (mut text, mut st) = (String::new(), Settings::default());
+        let mut c = Calc::default();
+        let mut keys = |c: &mut Calc, s: &str| for ch in s.chars() {
+            let key = if ch == '=' { Key::Enter } else { Key::Char(ch) };
+            c.event(Event::Key { key, mods: Mods::default() }, &mut Cx { actions: vec![], clipboard: &mut text, settings: &mut st });
+        };
+        keys(&mut c, "1.500.000*2");
+        assert_eq!(c.lines(), ("1.500.000×2".into(), None));
+        keys(&mut c, "=");
+        assert_eq!(c.lines(), ("Rp3.000.000".into(), Some("1.500.000×2".into())));
+        // Carrying on uses the whole result, not the cents that are shown.
+        keys(&mut c, "C10000/3=");
+        assert_eq!(c.lines().0, "Rp3.333,33");
+        keys(&mut c, "*3=");
+        assert_eq!(c.lines().0, "Rp10.000");
+        keys(&mut c, "1/0=");
+        assert_eq!(c.lines().0, "Tidak valid");
+        c.rupiah = false;
+        keys(&mut c, "1500000+0.5=");
+        assert_eq!(c.lines(), ("1500000,5".into(), Some("1500000+0,5".into())));
     }
 }

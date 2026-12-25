@@ -33,7 +33,7 @@ struct Win {
 #[derive(Clone, Copy, PartialEq)]
 enum Drag { None, Move { id: u32, dx: i32, dy: i32 }, Resize { id: u32, left: bool, right: bool, bottom: bool, from: Rect, x: i32, y: i32 }, Content { id: u32 } }
 
-struct OpenMenu { index: usize, rect: Rect, hover: Option<usize> }
+struct OpenMenu { index: usize, rect: Rect, hover: Option<usize>, /** Opened at the pointer, not from the bar. */ popup: bool }
 
 struct Launcher { query: String, files: Vec<PathBuf>, hits: Vec<Hit>, sel: usize }
 #[derive(Clone)]
@@ -247,6 +247,8 @@ impl Desktop {
                 Action::Toast(s) => self.toast(s),
                 Action::SettingsChanged => self.apply_settings(),
                 Action::Restart => { self.confirm = Some(Power::Reboot); self.damage_all() }
+                // After the system's menu and the program's come the app's own.
+                Action::ContextMenu => if self.index(id).is_some() && self.index(id) == self.focused() { self.open_menu(2, Some(self.mouse)) },
             }
         }
     }
@@ -348,14 +350,20 @@ impl Desktop {
 
     fn item_h(m: &MenuItem) -> i32 { if m.label == "-" { 11 } else { 25 } }
 
-    fn open_menu(&mut self, index: usize) {
+    /// Open a menu under its title, or at a point on the screen.
+    fn open_menu(&mut self, index: usize, at: Option<(i32, i32)>) {
         let t = self.menu_titles()[index];
         let items = &self.menus()[index].1;
         let w = items.iter().map(|m| text_width(Face::Ui, 13.0, &m.label) + if m.key.is_some() { 90 } else { 44 }).max().unwrap_or(0).max(170);
         let h = items.iter().map(Self::item_h).sum::<i32>() + 12;
         self.close_menu();
-        self.menu = Some(OpenMenu { index, rect: rect(t.x, BAR_H + 3, w, h), hover: None });
-        self.damage(rect(t.x - 30, 0, w + 60, BAR_H + h + 40));
+        let (x, y) = match at {
+            None => (t.x, BAR_H + 3),
+            // On the other side of the pointer where there is no room.
+            Some((x, y)) => (if x + w > self.w { (x - w).max(0) } else { x }, if y + h > self.h { (y - h).max(BAR_H) } else { y }),
+        };
+        self.menu = Some(OpenMenu { index, rect: rect(x, y, w, h), hover: None, popup: at.is_some() });
+        self.damage(rect(x - 30, 0, w + 60, y + h + 40));
         self.damage(rect(0, 0, self.w, BAR_H));
     }
 
@@ -596,7 +604,7 @@ impl Desktop {
             return;
         }
         if let Some(m) = &self.menu {
-            if let Some(i) = self.menu_titles().iter().position(|r| r.contains(x, y)) { if i != m.index { self.open_menu(i) } return }
+            if let Some(i) = self.menu_titles().iter().position(|r| r.contains(x, y)) { if i != m.index { self.open_menu(i, None) } return }
             let h = self.menu_hit(x, y);
             if let Some(m) = &mut self.menu { if m.hover != h { m.hover = h; let r = m.rect; self.damage(r) } }
             return;
@@ -650,7 +658,7 @@ impl Desktop {
             return self.close_menu();
         }
         if y < BAR_H {
-            if let Some(i) = self.menu_titles().iter().position(|r| r.contains(x, y)) { self.open_menu(i) }
+            if let Some(i) = self.menu_titles().iter().position(|r| r.contains(x, y)) { self.open_menu(i, None) }
             return;
         }
         if self.in_dock(x, y) {
@@ -865,7 +873,7 @@ impl Desktop {
 
     fn draw_bar(&mut self) {
         let t = theme();
-        let (titles, menus, open) = (self.menu_titles(), self.menus(), self.menu.as_ref().map(|m| m.index));
+        let (titles, menus, open) = (self.menu_titles(), self.menus(), self.menu.as_ref().filter(|m| !m.popup).map(|m| m.index));
         let f = &mut self.frame;
         f.glass(rect(0, 0, self.w, BAR_H), 0, t.glass);
         for (i, r) in titles.iter().enumerate() {

@@ -89,6 +89,77 @@ fn a_session() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
+/// Cut and paste with the right button and with Ctrl, and the calculator's amounts in rupiah.
+#[test]
+fn files_move_and_rupiah() {
+    let dir = std::env::temp_dir().join(format!("azzros-move-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    std::fs::create_dir_all(dir.join("b")).unwrap();
+    std::fs::write(dir.join("a/x.txt"), "hi").unwrap();
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    let ctrl = |d: &mut Desktop, c| { d.set_mods(Mods { ctrl: true, ..Default::default() }); d.key(Key::Char(c)); d.set_mods(Mods::default()) };
+    // Windows look at their folder once a second, so wait for that too.
+    let done = |d: &mut Desktop, p: &std::path::Path| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !p.exists() && Instant::now() < end { settle(d) }
+        assert!(p.exists(), "{p:?}");
+        std::thread::sleep(Duration::from_millis(1100));
+        settle(d);
+    };
+
+    d.open(AppKind::Files, Some(dir.join("a")));
+    settle(&mut d);
+    let (x, y) = d.front_origin().unwrap();
+    // The first file: right of the side bar, below the title and the tool bar.
+    d.pointer(x + 168 + 60, y + 38 + 44 + 40);
+    d.button(true, true);
+    d.button(false, true);
+    settle(&mut d);
+    shot(&d.frame, "files-context");
+    assert_damage_is_complete(&mut d, "context menu");
+    // Open, New Folder, Rename, a line, Cut.
+    click(&mut d, x + 168 + 60 + 40, y + 38 + 44 + 40 + 6 + 3 * 25 + 11 + 12);
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "context menu closed");
+    d.open(AppKind::Files, Some(dir.join("b")));
+    ctrl(&mut d, 'v');
+    done(&mut d, &dir.join("b/x.txt"));
+    assert!(!dir.join("a/x.txt").exists(), "it was moved");
+    settle(&mut d);
+    d.key(Key::Char('x'));
+    ctrl(&mut d, 'c');
+    ctrl(&mut d, 'v');
+    done(&mut d, &dir.join("b/x 2.txt"));
+    assert!(dir.join("b/x.txt").exists(), "it was copied");
+
+    // In the corner there is no room to the right of the pointer, nor below it.
+    cmd(&mut d, Key::Char('q'));
+    d.open(AppKind::Files, Some(dir.join("b")));
+    let (x, y) = d.front_origin().unwrap();
+    click(&mut d, x + 60, y + 19);
+    d.pointer(1270, 700);
+    d.button(true, true);
+    d.button(false, true);
+    settle(&mut d);
+    shot(&d.frame, "files-context-corner");
+    assert_damage_is_complete(&mut d, "context menu in the corner");
+    d.key(Key::Esc);
+
+    d.open(AppKind::Calc, None);
+    keys(&mut d, "1.500.000*2");
+    settle(&mut d);
+    shot(&d.frame, "calc-typing");
+    d.key(Key::Enter);
+    settle(&mut d);
+    shot(&d.frame, "calc-rupiah");
+    let (x, y) = d.front_origin().unwrap();
+    click(&mut d, x + 30, y + 38 + 22);
+    settle(&mut d);
+    shot(&d.frame, "calc-plain");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn screen_changes_size() {
     let mut d = Desktop::new(1280, 800, Settings::default());

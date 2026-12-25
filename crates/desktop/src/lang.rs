@@ -15,6 +15,8 @@ pub fn tr(s: &'static str) -> &'static str {
 pub fn trf(s: &'static str, x: impl std::fmt::Display) -> String { tr(s).replacen("{}", &x.to_string(), 1) }
 
 pub fn decimal() -> char { if matches!(lang(), 1 | 2) { '.' } else { ',' } }
+/// The mark between thousands.
+pub fn thousands() -> char { if decimal() == ',' { '.' } else { ',' } }
 pub fn time(h: u32, m: u32) -> String { format!("{h:02}{}{m:02}", if lang() == 0 { '.' } else { ':' }) }
 pub fn day(i: usize) -> &'static str {
     [["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["Ahd", "Isn", "Sel", "Rab", "Kha", "Jum", "Sab"],
@@ -77,6 +79,9 @@ const TEXT: &[[&str; 6]] = &[
     ["Kosongkan tong sampah gagal: {}", "Could not empty the trash: {}", "Gagal mengosongkan tong sampah: {}", "No se pudo vaciar la papelera: {}", "Impossible de vider la corbeille : {}", "Papierkorb konnte nicht geleert werden: {}"],
     ["Hapus gagal: {}", "Could not delete: {}", "Gagal memadam: {}", "No se pudo eliminar: {}", "Impossible de supprimer : {}", "Löschen fehlgeschlagen: {}"],
     ["Penyalinan gagal: {}", "Could not copy: {}", "Gagal menyalin: {}", "No se pudo copiar: {}", "Échec de la copie : {}", "Kopieren fehlgeschlagen: {}"],
+    ["Pemindahan gagal: {}", "Could not move: {}", "Gagal mengalihkan: {}", "No se pudo mover: {}", "Échec du déplacement : {}", "Bewegen fehlgeschlagen: {}"],
+    ["{} siap dipindahkan", "{} is ready to be moved", "{} sedia untuk dialihkan", "{} listo para mover", "{} prêt à être déplacé", "{} kann bewegt werden"],
+    ["Folder tidak bisa dipindahkan ke dalam dirinya sendiri.", "A folder cannot be moved into itself.", "Folder tidak dapat dialihkan ke dalam dirinya sendiri.", "Una carpeta no se puede mover dentro de sí misma.", "Un dossier ne peut pas être déplacé dans lui-même.", "Ein Ordner kann nicht in sich selbst bewegt werden."],
     ["Nama tidak valid.", "That name is not valid.", "Nama tidak sah.", "El nombre no es válido.", "Ce nom n’est pas valide.", "Dieser Name ist ungültig."],
     ["Nama itu sudah dipakai.", "That name is already taken.", "Nama itu sudah digunakan.", "Ese nombre ya existe.", "Ce nom est déjà pris.", "Dieser Name ist schon vergeben."],
     ["Ubah", "Edit", "Edit", "Edición", "Édition", "Bearbeiten"],
