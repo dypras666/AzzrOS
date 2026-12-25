@@ -1,6 +1,6 @@
 //! PID 1: bring the machine up, keep the services running, take it down cleanly.
 //! It must never panic or return: the kernel would stop with it.
-use crate::{disk, kernel, modules, tools};
+use crate::{disk, homes, kernel, modules, session, tools};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt;
@@ -18,15 +18,15 @@ pub fn run() -> ! {
         if let Err(e) = disk::mount(src, dst, kind, libc::MS_NOSUID, opt) { say(&format!("{dst}: {e}")) }
     }
     std::env::set_var("PATH", "/bin");
-    std::env::set_var("HOME", "/home");
+    std::env::set_var("HOME", "/root");
     std::env::set_var("TERM", "linux");
     let _ = symlink("/proc/self/fd", "/dev/fd");
     for t in tools::NAMES { let _ = symlink("/bin/amros", format!("/bin/{t}")); }
-    unsafe { libc::sethostname(c"amrbianos".as_ptr(), 9) };
     // Lose at most a few seconds of writes when someone pulls the plug.
     let _ = fs::write("/proc/sys/vm/dirty_writeback_centisecs", "200");
     let _ = fs::write("/proc/sys/vm/dirty_expire_centisecs", "500");
     let _ = fs::write("/proc/sys/kernel/printk", "3");
+    let _ = fs::write("/proc/sys/net/ipv4/ping_group_range", "0 2147483647");
     // Boards without a battery-backed clock start in 1970; the build date is a better guess until NTP answers.
     if let Some(t) = fs::read_to_string("/etc/build-time").ok().and_then(|s| s.trim().parse::<i64>().ok()) {
         unsafe { if (libc::time(std::ptr::null_mut()) as i64) < t { libc::clock_settime(libc::CLOCK_REALTIME, &libc::timespec { tv_sec: t as _, tv_nsec: 0 }); } }
@@ -47,11 +47,15 @@ pub fn run() -> ! {
     mods.coldplug();
     if let Some(e) = events { let _ = std::thread::Builder::new().spawn(move || e.follow(&mods)); }
 
-    match disk::attach().and_then(|_| fs::create_dir_all("/data/home")).and_then(|_| disk::mount("/data/home", "/home", "", libc::MS_BIND, "")) {
+    match disk::attach().and_then(|_| fs::create_dir_all(homes::KEPT)) {
         Ok(()) => say("files are kept on the data partition"),
         Err(e) => { say(&format!("running from memory: {e}")); std::env::set_var("AMR_VOLATILE", "1") }
     }
-    for d in ["Dokumen", "Unduhan"] { let _ = fs::create_dir_all(format!("/home/{d}")); }
+    let store = accounts::Store::system();
+    if let Err(e) = store.restore() { say(&format!("accounts: {e}")) }
+    session::set_host_name(&store.host());
+    // Only the first user can have files from before there were accounts, if the wizard was cut short.
+    if let Some(u) = store.users().first() { if let Err(e) = homes::adopt(&u.name) { say(&format!("old files: {e}")) } }
 
     let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
     let mut services = vec![];
@@ -60,7 +64,7 @@ pub fn run() -> ! {
     add(&["netd"], None);
     // A shell on a serial port, for boards without a screen, when the boot options ask for one.
     if let Some(t) = cmdline.split_whitespace().filter_map(|w| w.strip_prefix("console=")).map(|t| t.split(',').next().unwrap_or(t)).rfind(|t| t.starts_with("ttyS") || t.starts_with("ttyAMA")) {
-        add(&["sh"], Some(format!("/dev/{t}")));
+        add(&["login"], Some(format!("/dev/{t}")));
     }
     say("ready");
 
@@ -91,13 +95,19 @@ pub fn run() -> ! {
 
 fn start(s: &mut Service) {
     let mut c = Command::new("/bin/amros");
-    c.args(s.argv).current_dir("/home");
+    c.args(s.argv).current_dir("/");
     if let Some(t) = &s.tty {
         let Ok(f) = fs::OpenOptions::new().read(true).write(true).open(t) else { s.started = Instant::now(); s.wait = Duration::from_secs(30); return };
         let (Ok(a), Ok(b)) = (f.try_clone(), f.try_clone()) else { return };
         c.stdin(a).stdout(b).stderr(f);
     } else { c.stdin(Stdio::null()); }
-    unsafe { c.pre_exec(|| { libc::setsid(); libc::ioctl(0, libc::TIOCSCTTY as _, 0); Ok(()) }) };
+    unsafe { c.pre_exec(|| {
+        // The signals init waits for are blocked in it. Left that way, nothing it starts could be stopped by `kill`.
+        let mut none: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut none);
+        libc::pthread_sigmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+        libc::setsid(); libc::ioctl(0, libc::TIOCSCTTY as _, 0); Ok(())
+    }) };
     s.started = Instant::now();
     match c.spawn() { Ok(p) => s.pid = p.id() as i32, Err(e) => { say(&format!("{}: {e}", s.argv[0])); s.wait = Duration::from_secs(5) } }
 }
@@ -111,9 +121,9 @@ fn down(how: i32) -> ! {
         libc::kill(-1, libc::SIGKILL);
         libc::usleep(50_000);
         libc::sync();
-        for p in [c"/home", c"/data"] {
-            if libc::umount2(p.as_ptr(), 0) != 0 { libc::mount(std::ptr::null(), p.as_ptr(), std::ptr::null(), libc::MS_REMOUNT | libc::MS_RDONLY, std::ptr::null()); }
-        }
+        for d in fs::read_dir("/home").into_iter().flatten().flatten() { if let Ok(p) = std::ffi::CString::new(d.path().into_os_string().into_encoded_bytes()) { libc::umount2(p.as_ptr(), 0); } }
+        let p = c"/data";
+        if libc::umount2(p.as_ptr(), 0) != 0 { libc::mount(std::ptr::null(), p.as_ptr(), std::ptr::null(), libc::MS_REMOUNT | libc::MS_RDONLY, std::ptr::null()); }
         libc::sync();
         libc::reboot(how);
         loop { libc::pause(); }

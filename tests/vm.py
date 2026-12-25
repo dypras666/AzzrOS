@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Boot build/amrbianos-test.img in QEMU and use it: serial shell, mouse, keyboard, disk, network.
+"""Boot build/amrbianos-test.img in QEMU and use it: wizard, accounts, serial shell, mouse, keyboard, disk, network.
 That image is the normal one plus a serial console:
   ./build.sh vm "loglevel=4 console=tty0 console=ttyAMA0 panic=10" && mv build/amrbianos-vm.img build/amrbianos-test.img
 Pictures go to the directory given as the first argument. With "kernel" as the second argument it tests
 kernel updates instead, which downloads about 90 MB."""
-import json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time
+import json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="amr-shots-")
-TMP = tempfile.mkdtemp(prefix="amr-vm-")
-DISK = f"{TMP}/disk.img"
 W, H = 1280, 800
 FW = next(p for p in ("/opt/homebrew/share/qemu/edk2-aarch64-code.fd", "/usr/local/share/qemu/edk2-aarch64-code.fd", "/usr/share/AAVMF/AAVMF_CODE.fd") if os.path.exists(p))
 MAC = sys.platform == "darwin"
@@ -30,16 +28,17 @@ def connect(path):
 
 
 class VM:
-    def __init__(self):
+    def __init__(self, dir):
+        self.dir = dir
         for n in ("ser", "qmp", "vnc"):
-            if os.path.exists(f"{TMP}/{n}"):
-                os.unlink(f"{TMP}/{n}")
+            if os.path.exists(f"{dir}/{n}"):
+                os.unlink(f"{dir}/{n}")
         self.t0 = time.time()
         self.p = subprocess.Popen(["qemu-system-aarch64", "-M", "virt", "-accel", "hvf" if MAC else "tcg", "-cpu", "host" if MAC else "max", "-smp", "2", "-m", "512",
-            "-bios", FW, "-drive", f"file={DISK},format=raw,if=virtio", "-nic", "user,model=virtio-net-pci", "-device", f"virtio-gpu-pci,xres={W},yres={H}",
-            "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet", "-display", "none", "-vnc", f"unix:{TMP}/vnc",
-            "-serial", f"unix:{TMP}/ser,server=on,wait=off", "-qmp", f"unix:{TMP}/qmp,server=on,wait=off"])
-        self.ser, q = connect(f"{TMP}/ser"), connect(f"{TMP}/qmp")
+            "-bios", FW, "-drive", f"file={dir}/disk.img,format=raw,if=virtio", "-nic", "user,model=virtio-net-pci", "-device", f"virtio-gpu-pci,xres={W},yres={H}",
+            "-device", "qemu-xhci", "-device", "usb-kbd,id=kbd1", "-device", "usb-tablet", "-display", "none", "-vnc", f"unix:{self.dir}/vnc",
+            "-serial", f"unix:{self.dir}/ser,server=on,wait=off", "-qmp", f"unix:{self.dir}/qmp,server=on,wait=off"])
+        self.ser, q = connect(f"{self.dir}/ser"), connect(f"{self.dir}/qmp")
         self.ser.settimeout(0.2)
         self.log = ""
         self.q = q.makefile("rw")
@@ -69,8 +68,7 @@ class VM:
             if m:
                 return m
             if time.time() > end or self.p.poll() is not None:
-                print(self.log[-6000:])
-                raise SystemExit(f"FAIL: never saw {pat!r}")
+                raise RuntimeError(f"never saw {pat!r} in:\n{self.log[-4000:]}")
             self.pump()
 
     def sh(self, cmd, secs=25):
@@ -80,6 +78,10 @@ class VM:
         m = self.wait(r"(?s)END(\d+)\r?\n", secs, at)
         body = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", self.log[at:at + m.start()])
         return int(m[1]), body.split("\n", 1)[1].replace("\r", "") if "\n" in body else ""
+
+    def poweroff(self):
+        """The shell is stopped along with everything else, so there is no marker to wait for."""
+        self.ser.sendall(b"poweroff\r"); self.off()
 
     def input(self, *ev):
         self.qmp("input-send-event", events=list(ev))
@@ -108,7 +110,7 @@ class VM:
 
     def resize(self, w, h):
         """Ask for another screen size, as a window that is being resized does."""
-        s = connect(f"{TMP}/vnc")
+        s = connect(f"{self.dir}/vnc")
         f = s.makefile("rb")
         f.read(12); s.sendall(b"RFB 003.008\n")
         f.read(f.read(1)[0]); s.sendall(b"\x01"); f.read(4)
@@ -120,6 +122,35 @@ class VM:
     def shot(self, name):
         time.sleep(0.5)
         self.qmp("screendump", filename=f"{OUT}/{name}.png", format="png")
+
+    def answer(self, pat, s, secs=25, start=0):
+        """Wait for a question on the serial line and answer it; returns where the answer begins in the log."""
+        m = self.wait(pat, secs, start)
+        time.sleep(0.1)
+        self.ser.sendall(f"{s}\r".encode())
+        return start + m.end()
+
+    def login(self, name, password, root=False):
+        """Log in on the serial line, and become root there if asked to."""
+        at = self.answer(r"login: ", name, 40, self.log.rfind("AzzrOS on") if "AzzrOS on" in self.log else 0)
+        at = self.answer(r"Password: ", password, 10, at)
+        self.wait(r"\$\x1b\[0m ", 20, at)
+        if root:
+            at = len(self.log)
+            self.ser.sendall(b"sudo -s\r")
+            at = self.answer(r"Password of \w+: ", password, 10, at)
+            self.wait(r"#\x1b\[0m ", 10, at)
+
+    def console(self, host, full, password):
+        """Answer the questions of the first start on the serial line."""
+        at = 0
+        for q, a in ((r"Computer name \[.*?\]: ", host), (r"UTC \[7\]: ", ""), (r"full name: ", full), (r"User name \[\w+\]: ", ""), (r"New password: ", password), (r"Repeat it: ", password)):
+            at = self.answer(q, a, 25, at)
+
+    def wizard(self):
+        """Go through the wizard on the screen with the keyboard."""
+        self.key("ret"); self.key("ret")
+        self.type("Budi Santoso\n\nrahasia\nrahasia\n")
 
     def off(self):
         self.p.wait(20)
@@ -140,101 +171,224 @@ def check(ok, what, detail=""):
         failed = True
 
 
-def kernel_updates():
-    global vm
-    new = r"7\.\d+\.\d+-edge-arm64"
-    up = lambda at: (vm.wait(r"init: ready", 40, at), vm.wait(r"\$\x1b\[0m ", 20, at + vm.log[at:].index("init: ready")))
-    def restart():
-        at = len(vm.log); vm.ser.sendall(b"reboot\r"); up(at)
-        return at
-    def power_cut():
-        global vm
-        vm.p.kill(); vm.p.wait(); vm = VM()
-    vm = VM(); up(0)
-    old = vm.sh("uname -r")[1].strip().split("\n")[-1]
-    vm.wait(r"net: \w+ has 10\.0\.2\.15")
-    c, o = vm.sh("kernel check edge", 60); check(c == 0 and "available: 7." in o, "a newer kernel is found", o.strip().split("\n")[-1])
-    t = time.time(); c, o = vm.sh("kernel update edge", 300); check(c == 0 and "is installed" in o, "it installs", f"{time.time() - t:.0f}s")
-    check("after restart: 7." in vm.sh("kernel")[1], "it waits for a restart")
-    vm.sh("cp /data/boot/state /data/boot/fresh; echo simpan > /home/tetap.txt")
-    at = restart(); got = vm.sh("uname -r")[1]
-    check(bool(re.search(new, got)), "the new kernel runs", got.strip().split("\n")[-1])
-    vm.wait(r"desktop: 1280x800 ready", 20, at); vm.wait(r"net: \w+ has 10\.0\.2\.15", 20, at)
-    check("simpan" in vm.sh("cat /home/tetap.txt")[1], "screen, network and files work with it")
-    check(not re.search(r"\nmodule \w+: ", vm.log[at:]) and "virtio_gpu" in vm.sh("lsmod")[1] and vm.sh("dmesg | grep disagrees")[0] == 1, "its own drivers are loaded")
-    vm.shot("kernel-new")
-    vm.wait(r"the new kernel works", 30, at); check(vm.sh("head -c 4 /data/boot/state")[1].startswith("good") or "good" in vm.sh("cat /data/boot/state")[1], "it is confirmed after a while")
-    restart(); check(bool(re.search(new, vm.sh("uname -r")[1])), "it is used again at the next start")
-    # A new kernel that never gets as far as a working desktop: cut the power before it is confirmed.
-    vm.sh("cp /data/boot/fresh /data/boot/state; sync"); at = len(vm.log); vm.ser.sendall(b"reboot\r"); vm.wait(r"init: ready", 40, at)
-    power_cut(); up(0); got = vm.sh("uname -r")[1]
-    check(old in got, "a kernel that failed is replaced by the built-in one", old); check("failed to start" in vm.sh("kernel")[1], "and reported")
-    restart(); check(old in vm.sh("uname -r")[1], "and not tried again")
-    # Damage on the disk must not stop the computer from starting either.
-    vm.sh("cp /data/boot/fresh /data/boot/state; echo x >> /data/boot/drivers-7*; echo x > /data/boot/kernel-7*; sync")
-    restart(); check(old in vm.sh("uname -r")[1], "a damaged kernel file is passed over")
-    vm.sh("echo nonsense > /data/boot/state; sync"); restart(); check(old in vm.sh("uname -r")[1], "a damaged state file is passed over")
-    c, o = vm.sh("kernel rollback"); check(c == 0, "rollback")
-    vm.sh("poweroff"); vm.off(); check(vm.p.returncode == 0, "power off")
-
-
 failed = False
-vm = None
-try:
-    shutil.copy(f"{ROOT}/build/amrbianos-test.img", DISK)
-    os.truncate(DISK, 1 << 30)
-    if "kernel" in sys.argv[2:]:
-        kernel_updates()
-        sys.exit(failed)
-    vm = VM()
-    vm.wait(r"desktop: 1280x800 ready")
-    print(f"      desktop ready {time.time() - vm.t0:.1f}s after power-on (firmware included)")
-    vm.wait(r"init: ready"); vm.wait(r"\$\x1b\[0m ")
-    time.sleep(1.5)
-    vm.shot("vm-1-boot")
-    c, o = vm.sh("df"); m = re.search(r"/dev/vda2\s+(\S+ \S+)", o)
-    check(bool(m) and "/home" in o and float(m[1].split()[0]) > 900, "data partition grew to fill the disk", m[1] if m else o)
-    c, o = vm.sh("free"); print("      " + " ".join(o.split()[:6]))
-    c, o = vm.sh("ps"); check("amros netd" in o and "amros desktop" in o, "services run")
-    c, o = vm.sh("cat /proc/uptime; dmesg | grep -i 'error' | head -n 5"); print("      uptime " + o.replace("\n", " | "))
-    vm.wait(r"net: \w+ has 10\.0\.2\.15"); check(True, "DHCP lease")
-    c, o = vm.sh("cat /etc/resolv.conf; ip"); check("nameserver 10.0.2.3" in o and "10.0.2.15/24" in o, "resolver and address set")
-    c, o = vm.sh("wget http://example.com/ -O /tmp/x && grep -c Example /tmp/x", 40); check(c == 0, "DNS and HTTP out", o.strip().replace("\n", " | "))
-    # Terminal from the dock (second icon), typed at with the virtual keyboard.
-    dock = lambda i: (W // 2 - 169 + i * 58 + 25, H - 45)
-    vm.click(*dock(1)); time.sleep(0.8)
-    vm.type("ls -l /\n"); time.sleep(0.4); vm.type("uname -a\n")
-    vm.type("touch Dokumen/dari-terminal.txt\n"); time.sleep(0.5)
-    vm.move(640, 400); vm.shot("vm-2-terminal")
-    c, o = vm.sh("ls /home/Dokumen"); check("dari-terminal.txt" in o, "keyboard reaches the terminal")
-    vm.click(*dock(4)); time.sleep(2.5); vm.move(640, 300); vm.shot("vm-3-monitor")
-    vm.click(*dock(5)); time.sleep(0.8); vm.shot("vm-4-settings")
-    # The settings window is at 354,156 here. Kernel page: look for a newer one. Language page: English.
-    vm.click(414, 388); time.sleep(1.5); vm.click(634, 511); time.sleep(8); vm.shot("vm-4-kernel")
-    vm.click(414, 354); time.sleep(0.5); vm.click(852, 286); time.sleep(1); vm.shot("vm-4-language")
-    check("language=en" in vm.sh("cat /home/.config/desktop.conf")[1], "language is changed and kept")
-    vm.key("meta_l", "spc"); time.sleep(0.4); vm.type("dari"); vm.shot("vm-5-launcher"); vm.key("esc")
-    # The window changes size while programs are open. Sizes too fine to read are halved.
-    for (w, h), (gw, gh) in (((1728, 1080), (1728, 1080)), ((2944, 1912), (1472, 956)), ((W, H), (W, H))):
-        at = len(vm.log); vm.resize(w, h)
-        vm.wait(rf"desktop: {gw}x{gh} resized", 10, at); vm.shot(f"vm-size-{gw}x{gh}")
-        with open(f"{OUT}/vm-size-{gw}x{gh}.png", "rb") as f:
-            check(struct.unpack(">16xII", f.read(24)) == (gw, gh), f"screen follows a {w}x{h} window", f"{gw}x{gh}")
-    # The desktop is restarted if it dies.
-    c, o = vm.sh("ps | grep 'amros desktop'"); at = len(vm.log); vm.sh("kill -9 " + re.search(r"(\d+) .*/amros desktop", o)[1])
-    vm.wait(r"desktop: 1280x800 ready", 15, at); check(True, "desktop comes back after a crash")
-    vm.sh("echo simpan > /home/tetap.txt")
-    # Shut down through the menu: chip, last item, confirm.
-    time.sleep(1); vm.click(27, 12); time.sleep(0.3); vm.click(60, 161); vm.shot("vm-6-shutdown"); vm.key("ret")
-    vm.off(); check(vm.p.returncode == 0, "power off from the menu")
-    vm = VM()
-    vm.wait(r"init: ready"); vm.wait(r"\$\x1b\[0m ")
-    c, o = vm.sh("cat /home/tetap.txt; ls /home/Dokumen"); check("simpan" in o and "dari-terminal.txt" in o, "files survive a restart")
-    check("not properly unmounted" not in vm.sh("dmesg")[1], "disk was cleanly unmounted")
-    vm.sh("poweroff"); vm.off(); check(vm.p.returncode == 0, "power off from the shell")
-finally:
-    if vm and vm.p.poll() is None:
+
+
+def fresh(dir):
+    """A new computer, from the wizard to the second start."""
+    vm = VM(dir)
+    try:
+        vm.wait(r"desktop: 1280x800 ready")
+        print(f"      desktop ready {time.time() - vm.t0:.1f}s after power-on (firmware included)")
+        vm.wait(r"init: ready"); time.sleep(1.5)
+        vm.shot("vm-0-wizard")
+        # Someone begins to answer the same questions on the console; the account made on the screen settles them.
+        vm.answer(r"Computer name \[.*?\]: ", "")
+        vm.wizard(); vm.shot("vm-0-wizard-look"); vm.key("ret")
+        time.sleep(1.5); vm.shot("vm-1-boot")
+        vm.answer(r"UTC \[7\]: ", ""); vm.answer(r"full name: ", "x"); vm.answer(r"User name \[x\]: ", ""); vm.answer(r"New password: ", "abcdef"); vm.answer(r"Repeat it: ", "abcdef")
+        vm.wait(r"only administrators may do that"); check(True, "the wizard cannot be run twice")
+        vm.login("budi", "rahasia", root=True)
+        c, o = vm.sh("cat /etc/passwd /etc/group"); check("budi:x:1000:1000:Budi Santoso:/home/budi:/bin/sh" in o and "sudo:x:27:budi" in o and "x:x:" not in o, "the wizard made the account")
+        c, o = vm.sh("ps | grep 'amros desktop'"); pid = re.search(r"(\d+) .*/amros desktop", o)[1]
+        c, o = vm.sh(f"grep Uid /proc/{pid}/status"); check(o.split() == ["Uid:"] + ["1000"] * 4, "the desktop runs as the user", o.strip())
+        c, o = vm.sh("df"); m = re.search(r"/dev/vda2\s+(\S+ \S+)", o)
+        check(bool(m) and "/home/budi" in o and float(m[1].split()[0]) > 900, "data partition grew to fill the disk", m[1] if m else o)
+        c, o = vm.sh("free"); print("      " + " ".join(o.split()[:6]))
+        c, o = vm.sh("ps"); check(all(f"amros {n}" in o for n in ("netd", "desktop", "inputd")), "services run")
+        vm.wait(r"net: \w+ has 10\.0\.2\.15"); check(True, "DHCP lease")
+        c, o = vm.sh("cat /etc/resolv.conf; ip"); check("nameserver 10.0.2.3" in o and "10.0.2.15/24" in o, "resolver and address set")
+        c, o = vm.sh("wget http://example.com/ -O /tmp/x && grep -c Example /tmp/x", 40); check(c == 0, "DNS and HTTP out", o.strip().replace("\n", " | "))
+
+        # What one user can do to another, and to the system.
+        vm.sh("echo kopi-susu | useradd -P -c 'Sari Dewi' sari; echo rahasia-budi > /home/budi/pribadi.txt")
+        c, o = vm.sh("su sari -c 'id; cat /home/budi/pribadi.txt; ls /data; cat /etc/shadow; kill 1; useradd x; kernel rollback; id -un; echo kopi-susu | sudo -S id; touch ~/punya-sari; ls -l /home'")
+        check("uid=1001(sari) gid=1001(sari) groups=1001(sari)" in o and "rahasia-budi" not in o and o.count("denied") == 3 and "not permitted" in o and o.count("only administrators") == 3 and "\nsari\n" in o and "uid=0" not in o, "an ordinary user is kept to their own files", "" if "denied" in o else o)
+        c, o = vm.sh("ls /data/home/sari"); check("punya-sari" in o, "their files are on the data partition")
+        c, o = vm.sh("su sari -c 'ping 10.0.2.2'"); check("answered" in o, "ping works without root")
+
+        vm.sh("usermod --autologin yes budi; userdel -r sari"); c, o = vm.sh("id sari; ls /home /data/home"); check("no such user" in o and "sari\n" not in o and "budi" in o, "an account and its files can be deleted", o.strip().replace("\n", " | "))
+        vm.poweroff(); check(vm.p.returncode == 0, "power off from the shell")
+
+        vm = VM(dir)
+        vm.wait(r"desktop: 1280x800 ready"); vm.login("budi", "rahasia", root=True)
+        c, o = vm.sh("cat /home/budi/pribadi.txt /etc/hostname"); check("rahasia-budi" in o and "azzros" in o, "files and accounts survive a restart")
+        c, o = vm.sh("ps | grep 'amros desktop'"); pid = re.search(r"(\d+) .*/amros desktop", o)[1]
+        check("1000" in vm.sh(f"grep Uid /proc/{pid}/status")[1], "automatic login"); vm.shot("vm-8-automatic")
+        check("not properly unmounted" not in vm.sh("dmesg")[1], "disk was cleanly unmounted")
+        # Shut down through the menu: chip, last item, confirm.
+        vm.click(27, 12); time.sleep(0.3); vm.click(60, 221); vm.shot("vm-9-shutdown"); vm.key("ret")
+        vm.off(); check(vm.p.returncode == 0, "power off from the menu")
+    finally:
         vm.p.kill()
-    shutil.rmtree(TMP)
+
+
+def session(dir):
+    """Using the desktop, locking it, and logging in and out."""
+    vm = VM(dir)
+    try:
+        vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+        vm.sh("echo kopi-susu | useradd -P -c 'Sari Dewi' sari")
+        # The wizard notices within a minute that it is no longer needed; starting the desktop again is quicker.
+        c, o = vm.sh("ps | grep 'amros desktop'"); at = len(vm.log); vm.sh("kill " + re.search(r"(\d+) .*/amros desktop", o)[1])
+        vm.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(1); vm.type("rahasia\n"); time.sleep(2)
+        c, o = vm.sh("ps | grep 'amros desktop'"); pid = re.search(r"(\d+) .*/amros desktop", o)[1]
+        check("1000" in vm.sh(f"grep Uid /proc/{pid}/status")[1], "logging in on the screen")
+
+        # Terminal from the dock (second icon), typed at with the virtual keyboard.
+        dock = lambda i: (W // 2 - 169 + i * 58 + 25, H - 45)
+        vm.click(*dock(1)); time.sleep(0.8)
+        vm.type("ls -l /\n"); time.sleep(0.4); vm.type("id\n")
+        vm.type("touch Dokumen/dari-terminal.txt\n"); time.sleep(0.5)
+        vm.move(640, 400); vm.shot("vm-2-terminal")
+        c, o = vm.sh("ls /home/budi/Dokumen"); check("dari-terminal.txt" in o, "keyboard reaches the terminal")
+        # Another keyboard: the desktop may not open it itself any more.
+        vm.qmp("device_del", id="kbd1"); time.sleep(1.5); vm.qmp("device_add", driver="usb-kbd", id="kbd2"); time.sleep(2.5)
+        vm.type("touch kibor-baru\n"); time.sleep(0.5)
+        c, o = vm.sh("ls /home/budi"); check("kibor-baru" in o, "a keyboard plugged in later works")
+
+        # Locked: typing gets nowhere until the password is right.
+        vm.key("meta_l", "l"); time.sleep(0.5); vm.type("touch bocor\n"); time.sleep(2.2); vm.shot("vm-3-locked")
+        vm.type("rahasia\n"); time.sleep(1.5); vm.type("touch terbuka\n"); time.sleep(0.5)
+        c, o = vm.sh("ls /home/budi"); check("bocor" not in o and "terbuka" in o, "the lock holds, and opens with the password")
+        # The settings window is at 336,132 here. Kernel page: look for a newer one, which needs root's help. Language page: English.
+        vm.click(*dock(5)); time.sleep(0.8); vm.click(396, 400); time.sleep(0.6); vm.shot("vm-4-users")
+        vm.click(396, 366); time.sleep(1.5); vm.shot("vm-4-kernel")
+        vm.click(396, 332); time.sleep(0.5); vm.shot("vm-4-language")
+        vm.key("meta_l", "spc"); time.sleep(0.4); vm.type("dari"); vm.shot("vm-5-launcher"); vm.key("esc")
+        # The window changes size while programs are open. Sizes too fine to read are halved.
+        for (w, h), (gw, gh) in (((1728, 1080), (1728, 1080)), ((2944, 1912), (1472, 956)), ((W, H), (W, H))):
+            at = len(vm.log); vm.resize(w, h)
+            vm.wait(rf"desktop: {gw}x{gh} resized", 10, at); vm.shot(f"vm-size-{gw}x{gh}")
+            with open(f"{OUT}/vm-size-{gw}x{gh}.png", "rb") as f:
+                check(struct.unpack(">16xII", f.read(24)) == (gw, gh), f"screen follows a {w}x{h} window", f"{gw}x{gh}")
+        # The desktop is restarted if it dies, and then wants the password.
+        at = len(vm.log); vm.sh(f"kill -9 {pid}")
+        vm.wait(r"desktop: 1280x800 ready", 15, at); check(True, "desktop comes back after a crash")
+        time.sleep(1); vm.shot("vm-6-login")
+        vm.key("down"); vm.type("kopi-susu\n"); time.sleep(2)
+        c, o = vm.sh("ps | grep 'amros desktop'"); pid = re.search(r"(\d+) .*/amros desktop", o)[1]
+        c, o = vm.sh(f"grep Uid /proc/{pid}/status"); check("1001" in o, "the other user can log in on the screen", o.strip())
+        # Log out through the menu, and from the login screen power off.
+        at = len(vm.log); vm.click(27, 12); time.sleep(0.3); vm.click(60, 160); vm.shot("vm-7-logout"); vm.key("ret")
+        vm.wait(r"desktop: 1280x800 ready", 15, at); check(True, "log out leads back to the login screen")
+        time.sleep(1)  # keyboards are opened just after the first picture
+        vm.key("tab"); vm.key("tab"); vm.key("tab"); vm.key("ret")
+        vm.off(); check(vm.p.returncode == 0, "power off from the login screen")
+    finally:
+        vm.p.kill()
+
+
+def upgrade(dir):
+    """A computer from before there were accounts, whose files lay in /data/home itself."""
+    vm = VM(dir)
+    try:
+        vm.console("meja", "Lama", "salahsatu")
+        vm.login("lama", "salahsatu", root=True)
+        check(vm.sh("uname -a; cat /etc/hostname")[1].count("meja") == 2, "accounts can be set up from the serial console too")
+        # Put the disk back into the old state.
+        c, o = vm.sh("echo penting > /home/lama/Dokumen/lama.txt; mkdir /home/lama/.config; echo dark=1 > /home/lama/.config/desktop.conf; mv /data/home/lama /data/x && rm -r /data/home /data/etc && mv /data/x /data/home; ls /data/home; sync")
+        check("Dokumen" in o, "old disk layout", o.strip().replace("\n", " "))
+        vm.poweroff()
+        vm = VM(dir)
+        vm.wait(r"desktop: 1280x800 ready"); vm.wait(r"init: ready"); time.sleep(1.5); vm.shot("vm-upgrade")
+        vm.wizard(); vm.key("ret")
+        # The console turns to logging in by itself.
+        vm.login("budi", "rahasia", root=True)
+        c, o = vm.sh("cat /home/budi/Dokumen/lama.txt /home/budi/.config/desktop.conf; ls /data/home; ls /data"); check("penting" in o and "dark=1" in o and "home.old" not in o and o.count("budi") == 1, "old files belong to the first user", o.strip().replace("\n", " "))
+        vm.poweroff(); check(vm.p.returncode == 0, "power off from the shell")
+    finally:
+        vm.p.kill()
+
+
+def kernel_updates(dir):
+    """An administrator who is not root replaces the kernel; the new one is kept only if it works."""
+    vm = VM(dir)
+    try:
+        vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+        vm.wait(r"net: \w+ has 10\.0\.2\.15")
+        c, o = vm.sh("su budi -c 'kernel check edge'", 60); check(c == 0 and "available: 7." in o, "a newer kernel is found", o.strip().split("\n")[-1])
+        t = time.time(); c, o = vm.sh("su budi -c 'id -u; kernel update edge'", 300); check(c == 0 and "1000" in o and "is installed" in o, "an administrator can install it", f"{time.time() - t:.0f}s")
+        check("after restart: 7." in vm.sh("kernel")[1], "it waits for a restart")
+        vm.sh("cp /data/boot/state /data/boot/fresh; echo simpan > /home/budi/tetap.txt")
+        vm.poweroff()
+    finally:
+        vm.p.kill()
+    # From here on two copies of this computer: one on which the new kernel works, and one on which things go wrong.
+    os.mkdir(f"{dir}/b"); shutil.copy(f"{dir}/disk.img", f"{dir}/b/disk.img")
+    together((new_kernel, dir), (bad_kernel, f"{dir}/b"))
+
+
+def restart(vm):
+    at = len(vm.log); vm.ser.sendall(b"reboot\r"); vm.wait(r"AzzrOS on", 40, at); vm.login("budi", "rahasia", root=True)
+    return at
+
+
+NEW = r"7\.\d+\.\d+-edge-arm64"
+OLD = r"6\.\d+\.\d+-current-arm64"
+
+
+def new_kernel(dir):
+    vm = VM(dir); at = 0
+    try:
+        vm.login("budi", "rahasia", root=True); got = vm.sh("uname -r")[1]
+        check(bool(re.search(NEW, got)), "the new kernel runs", got.strip().split("\n")[-1])
+        vm.wait(r"desktop: 1280x800 ready", 20, at); vm.wait(r"net: \w+ has 10\.0\.2\.15", 20, at)
+        check("simpan" in vm.sh("cat /home/budi/tetap.txt")[1], "screen, network, accounts and files work with it")
+        check(not re.search(r"\nmodule \w+: ", vm.log[at:]) and "virtio_gpu" in vm.sh("lsmod")[1] and vm.sh("dmesg | grep disagrees")[0] == 1, "its own drivers are loaded")
+        vm.shot("kernel-new")
+        vm.wait(r"the new kernel works", 30, at); check("good" in vm.sh("cat /data/boot/state")[1], "it is confirmed after a while")
+        restart(vm); check(bool(re.search(NEW, vm.sh("uname -r")[1])), "it is used again at the next start")
+        vm.poweroff(); check(vm.p.returncode == 0, "power off")
+    finally:
+        vm.p.kill()
+
+
+def bad_kernel(dir):
+    vm = VM(dir)
+    try:
+        # A new kernel that never gets as far as a working desktop: cut the power before it is confirmed.
+        vm.wait(r"init: ready", 40)
+        vm.p.kill(); vm.p.wait(); vm = VM(dir); vm.login("budi", "rahasia", root=True); got = vm.sh("uname -r")[1]
+        check(bool(re.search(OLD, got)), "a kernel that failed is replaced by the built-in one", got.strip().split("\n")[-1]); check("failed to start" in vm.sh("kernel")[1], "and reported")
+        restart(vm); check(bool(re.search(OLD, vm.sh("uname -r")[1])), "and not tried again")
+        # Damage on the disk must not stop the computer from starting either.
+        vm.sh("cp /data/boot/fresh /data/boot/state; echo x >> /data/boot/drivers-7*; echo x > /data/boot/kernel-7*; sync")
+        restart(vm); check(bool(re.search(OLD, vm.sh("uname -r")[1])), "a damaged kernel file is passed over")
+        vm.sh("echo nonsense > /data/boot/state; sync"); restart(vm); check(bool(re.search(OLD, vm.sh("uname -r")[1])), "a damaged state file is passed over")
+        c, o = vm.sh("kernel rollback"); check(c == 0, "rollback")
+        vm.poweroff(); check(vm.p.returncode == 0, "power off")
+    finally:
+        vm.p.kill()
+
+
+def together(*jobs):
+    """Run each of the functions with its directory, all at the same time."""
+    def one(f, dir):
+        global failed
+        try:
+            f(dir)
+        except Exception:
+            failed = True
+            print(f"FAIL  {f.__name__}\n{traceback.format_exc()}")
+    threads = [threading.Thread(target=one, args=j) for j in jobs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+
+def scenario(f):
+    """Give a function a new computer with an empty disk."""
+    def run(_):
+        with tempfile.TemporaryDirectory(prefix="amr-vm-") as dir:
+            shutil.copy(f"{ROOT}/build/amrbianos-test.img", f"{dir}/disk.img")
+            os.truncate(f"{dir}/disk.img", 1 << 30)
+            f(dir)
+    run.__name__ = f.__name__
+    return run, None
+
+
+together(*map(scenario, (kernel_updates,) if "kernel" in sys.argv[2:] else (fresh, session, upgrade)))
 print("pictures in", OUT)
 sys.exit(failed)

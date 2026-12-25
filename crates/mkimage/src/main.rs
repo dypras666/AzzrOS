@@ -17,11 +17,12 @@ fn read_tree(root: &Path) -> Res<(PathBuf, Tree)> {
 
 fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64, profile: &str, release: &str) -> Res<Vec<u8>> {
     let mut c = Cpio::new(now as u32);
-    for d in ["bin", "dev", "etc", "home", "data", "lib", "lib/modules", "proc", "run", "sys", "tmp"] { c.add(d, 0o40755, (0, 0), b"") }
+    for d in ["bin", "dev", "etc", "home", "data", "lib", "lib/modules", "proc", "root", "run", "sys", "tmp"] { c.add(d, 0o40755, (0, 0), b"") }
     // Without a console node the kernel gives PID 1 no way to report anything.
     c.add("dev/console", 0o20600, (5, 1), b"");
     c.add("dev/null", 0o20666, (1, 3), b"");
-    c.add("bin/amros", 0o100755, (0, 0), amros);
+    // Setuid root for sudo, passwd and the like; every other tool gives that up as it starts.
+    c.add("bin/amros", 0o104755, (0, 0), amros);
     c.add("init", 0o120777, (0, 0), b"/bin/amros");
     c.add("etc/build-time", 0o100644, (0, 0), format!("{now}\n").as_bytes());
     c.add("etc/os-release", 0o100644, (0, 0), format!("NAME=amrbianos\nID=amrbianos\nVERSION_ID={}\n", env!("CARGO_PKG_VERSION")).as_bytes());

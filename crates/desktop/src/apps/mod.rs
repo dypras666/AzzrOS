@@ -1,4 +1,4 @@
-pub mod calc; mod about; mod editor; mod files; mod monitor; mod settings; pub mod terminal;
+pub mod calc; mod about; mod editor; mod files; mod monitor; mod settings; pub mod terminal; pub mod users;
 use crate::app::*;
 use std::path::PathBuf;
 

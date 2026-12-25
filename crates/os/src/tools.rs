@@ -7,7 +7,8 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const NAMES: &[&str] = &["sh", "ls", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "echo", "printf", "pwd", "grep", "head", "tail", "wc", "sort", "uniq", "find", "du", "df", "ps", "kill",
-    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "kernel", "reboot", "poweroff", "help"];
+    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "kernel", "reboot", "poweroff", "help",
+    "login", "id", "whoami", "passwd", "su", "sudo", "useradd", "userdel", "usermod", "chkpwd"];
 
 type R = Result<i32, String>;
 fn ctx<T>(r: io::Result<T>, what: impl AsRef<Path>) -> Result<T, String> { r.map_err(|e| format!("{}: {e}", what.as_ref().display())) }
@@ -32,8 +33,11 @@ pub fn run(name: &str, a: &[String]) -> i32 {
     if let Ok(n) = std::ffi::CString::new(name) { unsafe { libc::prctl(libc::PR_SET_NAME, n.as_ptr()); } }
     let r = match name {
         "desktop" => desktop(),
+        // Said here, because without root's rights it could only fail later and less clearly.
+        "kernel" if a.iter().any(|x| x == "update" || x == "rollback") && unsafe { libc::geteuid() } != 0 => Err(accounts::Error::NotAllowed.to_string()),
         "kernel" => crate::kernel::main(a),
         #[cfg(target_os = "linux")] "netd" => Ok(crate::net::run()),
+        #[cfg(target_os = "linux")] "inputd" => desktop::linux::inputd().map(|_| 0).map_err(|e| e.to_string()),
         _ => tool(name, a),
     };
     let _ = io::stdout().flush();
@@ -41,11 +45,12 @@ pub fn run(name: &str, a: &[String]) -> i32 {
 }
 
 fn desktop() -> R {
-    #[cfg(target_os = "linux")] { desktop::linux::run().map_err(|e| e.to_string())?; }
+    #[cfg(target_os = "linux")] { desktop::linux::run(std::sync::Arc::new(crate::session::Host)).map_err(|e| e.to_string())?; }
     Err("no display".into())
 }
 
 fn tool(name: &str, a: &[String]) -> R {
+    #[cfg(target_os = "linux")] if let Some(r) = crate::session::tool(name, a) { return r }
     let (f, rest) = flags(a);
     let has = |c: char| f.contains(c);
     match name {
@@ -305,12 +310,13 @@ fn ping(host: &str) -> R {
     use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
     use std::os::fd::FromRawFd;
     let to = ctx((host, 0).to_socket_addrs(), host)?.find(SocketAddr::is_ipv4).ok_or("no IPv4 address")?;
-    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_RAW, libc::IPPROTO_ICMP) };
+    // Not a raw socket, which only root may have: the kernel fills in the identifier and passes on only our answers.
+    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, libc::IPPROTO_ICMP) };
     if fd < 0 { return Err(io::Error::last_os_error().to_string()) }
     let s = unsafe { UdpSocket::from_raw_fd(fd) };
-    let (id, mut got) = ((std::process::id() as u16).to_be_bytes(), 0);
+    let mut got = 0;
     for seq in 0..4u8 {
-        let mut m = [8, 0, 0, 0, id[0], id[1], 0, seq, 1, 2, 3, 4, 5, 6, 7, 8];
+        let mut m = [8, 0, 0, 0, 0, 0, 0, seq, 1, 2, 3, 4, 5, 6, 7, 8];
         let mut sum: u32 = m.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]]) as u32).sum();
         while sum >> 16 != 0 { sum = (sum & 0xffff) + (sum >> 16) }
         m[2..4].copy_from_slice(&(!(sum as u16)).to_be_bytes());
@@ -321,8 +327,7 @@ fn ping(host: &str) -> R {
             let _ = s.set_read_timeout(Some(left));
             let mut b = [0u8; 256];
             let Ok(n) = s.recv(&mut b) else { break };
-            let h = (b[0] & 15) as usize * 4;
-            if n >= h + 8 && b[h] == 0 && b[h + 4..h + 8] == [id[0], id[1], 0, seq] { ok = true; break }
+            if n >= 8 && b[0] == 0 && b[6..8] == [0, seq] { ok = true; break }
         }
         if ok { got += 1; println!("{} answered in {:.1} ms", to.ip(), t.elapsed().as_secs_f64() * 1000.0); std::thread::sleep(std::time::Duration::from_millis(300)) } else { println!("{}: no answer", to.ip()) }
     }

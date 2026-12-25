@@ -1,11 +1,15 @@
 //! Screen output through DRM/KMS (or a plain framebuffer) and input through evdev.
-use crate::{app::*, gfx::*, wm::Desktop};
+use crate::{app::*, gate::System, gfx::*, wm::Desktop};
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirEntryExt, OpenOptionsExt};
+use std::os::unix::net::UnixDatagram;
+use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn ioctl<T>(f: &File, nr: u32, arg: &mut T) -> io::Result<()> {
@@ -204,11 +208,10 @@ fn pointer_image() -> Canvas {
 #[repr(C)] #[derive(Clone, Copy)]
 struct InputEvent { sec: i64, usec: i64, kind: u16, code: u16, value: i32 }
 
-struct Device { path: String, file: File, x: Option<(i32, i32)>, y: Option<(i32, i32)> }
+struct Device { file: File, x: Option<(i32, i32)>, y: Option<(i32, i32)> }
 
 impl Device {
-    fn open(path: &str) -> io::Result<Device> {
-        let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(path)?;
+    fn new(file: File) -> Device {
         let range = |axis: u32| {
             let mut a = [0i32; 6];
             (ioctl(&file, 2 << 30 | 24 << 16 | 0x45 << 8 | (0x40 + axis), &mut a).is_ok() && a[2] > a[1]).then_some((a[1], a[2]))
@@ -216,8 +219,62 @@ impl Device {
         let (x, y) = (range(0), range(1));
         // Keep key presses from also reaching the text console behind the desktop.
         unsafe { libc::ioctl(file.as_raw_fd(), (1u32 << 30 | 4 << 16 | 0x45 << 8 | 0x90) as _, 1) };
-        Ok(Device { path: path.into(), file, x, y })
+        Device { file, x, y }
     }
+}
+
+/// `inputd`: opens keyboards and mice as they appear and hands them to the desktop through descriptor 0.
+/// The desktop cannot do that itself once it runs as the user, who must not be able to read them behind its back.
+pub fn inputd() -> io::Result<()> {
+    let out = UnixDatagram::from(unsafe { OwnedFd::from_raw_fd(0) });
+    let mut known: HashSet<(std::ffi::OsString, u64)> = HashSet::new();
+    loop {
+        // A device that is plugged in again gets its old name, but another inode.
+        let now: HashSet<_> = std::fs::read_dir("/dev/input").into_iter().flatten().flatten().filter(|e| e.file_name().as_bytes().starts_with(b"event")).map(|e| (e.file_name(), e.ino())).collect();
+        for k in now.difference(&known).cloned().collect::<Vec<_>>() {
+            let Ok(f) = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(std::path::Path::new("/dev/input").join(&k.0)) else { continue };
+            pass(&out, &f)?;
+            known.insert(k);
+        }
+        known.retain(|k| now.contains(k));
+        // Until the next look, or until the desktop is gone.
+        let mut p = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+        if unsafe { libc::poll(&mut p, 1, 1000) } > 0 { return Ok(()) }
+    }
+}
+
+const ROOM: usize = unsafe { libc::CMSG_SPACE(4) } as usize;
+#[repr(align(8))] struct Control([u8; ROOM]);
+
+fn message<T>(c: &mut Control, f: impl FnOnce(&mut libc::msghdr) -> T) -> T {
+    let mut byte = 0u8;
+    let mut part = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
+    let mut m: libc::msghdr = unsafe { std::mem::zeroed() };
+    m.msg_iov = &mut part;
+    m.msg_iovlen = 1;
+    m.msg_control = c.0.as_mut_ptr().cast();
+    m.msg_controllen = ROOM as _;
+    f(&mut m)
+}
+
+fn pass(to: &UnixDatagram, f: &File) -> io::Result<()> {
+    message(&mut Control([0; ROOM]), |m| unsafe {
+        let h = libc::CMSG_FIRSTHDR(m);
+        (*h).cmsg_level = libc::SOL_SOCKET;
+        (*h).cmsg_type = libc::SCM_RIGHTS;
+        (*h).cmsg_len = libc::CMSG_LEN(4) as _;
+        libc::CMSG_DATA(h).cast::<i32>().write_unaligned(f.as_raw_fd());
+        if libc::sendmsg(to.as_raw_fd(), m, 0) < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    })
+}
+
+/// The next device that `inputd` has sent, if there is one.
+fn receive(from: &UnixDatagram) -> Option<File> {
+    message(&mut Control([0; ROOM]), |m| unsafe {
+        if libc::recvmsg(from.as_raw_fd(), m, libc::MSG_DONTWAIT | libc::MSG_CMSG_CLOEXEC) <= 0 { return None }
+        let h = libc::CMSG_FIRSTHDR(m);
+        (!h.is_null() && (*h).cmsg_type == libc::SCM_RIGHTS).then(|| File::from_raw_fd(libc::CMSG_DATA(h).cast::<i32>().read_unaligned()))
+    })
 }
 
 const PLAIN: &[u8; 58] = b"\0\x001234567890-=\0\0qwertyuiop[]\0\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ";
@@ -240,8 +297,8 @@ pub fn keymap(code: u16, shift: bool, caps: bool, num: bool) -> Option<Key> {
     })
 }
 
-/// Run the desktop; returns only if it cannot start.
-pub fn run() -> io::Result<()> {
+/// Run the desktop; returns only if it cannot start. Starts as root, and becomes the user who logs in.
+pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
     let t0 = Instant::now();
     let mut screen = loop {
         match Screen::open() {
@@ -252,9 +309,15 @@ pub fn run() -> io::Result<()> {
         }
     };
     let cur = pointer_image();
-    let mut d = Desktop::new(screen.w, screen.h, Settings::load());
-    d.on_power = Box::new(|p| unsafe { libc::sync(); libc::kill(1, if p == Power::Off { libc::SIGUSR2 } else { libc::SIGTERM }); });
-    if std::env::var_os("AMR_VOLATILE").is_some() { d.toast(tr("Penyimpanan tidak ditemukan. Berkas hilang saat komputer mati.")) }
+    let (input, theirs) = UnixDatagram::pair()?;
+    Command::new("/bin/amros").arg("inputd").stdin(OwnedFd::from(theirs)).spawn()?;
+    let mut d = Desktop::new(screen.w, screen.h, sys.defaults());
+    d.on_power = Box::new(|p| match p {
+        // Init starts the desktop again, as root and with the login screen.
+        Power::Logout => std::process::exit(0),
+        p => if let Err(e) = Command::new(if p == Power::Off { "/bin/poweroff" } else { "/bin/reboot" }).spawn() { eprintln!("desktop: {e}") },
+    });
+    d.start(sys);
     eprintln!("desktop: {}x{} ready", screen.w, screen.h);
 
     let mut devs: Vec<Device> = vec![];
@@ -262,7 +325,6 @@ pub fn run() -> io::Result<()> {
     let mut shown = (mx as i32, my as i32);
     let mut held: HashSet<u16> = HashSet::new();
     let (mut caps, mut num) = (false, true);
-    let mut last_scan = Instant::now() - Duration::from_secs(9);
     let mut last_frame = Instant::now();
     let mut last_size = Instant::now();
     loop {
@@ -276,15 +338,9 @@ pub fn run() -> io::Result<()> {
                 eprintln!("desktop: {}x{} resized", screen.w, screen.h);
             }
         }
-        if last_scan.elapsed() > Duration::from_secs(1) {
-            last_scan = Instant::now();
-            for e in std::fs::read_dir("/dev/input").into_iter().flatten().flatten() {
-                let p = e.path().to_string_lossy().into_owned();
-                if p.contains("/event") && !devs.iter().any(|d| d.path == p) { if let Ok(dev) = Device::open(&p) { devs.push(dev) } }
-            }
-        }
+        while let Some(f) = receive(&input) { devs.push(Device::new(f)) }
         let wins = d.fds();
-        let mut fds: Vec<libc::pollfd> = devs.iter().map(|d| d.file.as_raw_fd()).chain(wins.iter().map(|w| w.1)).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+        let mut fds: Vec<libc::pollfd> = devs.iter().map(|d| d.file.as_raw_fd()).chain([input.as_raw_fd()]).chain(wins.iter().map(|w| w.1)).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let wait = if d.busy() { 15u64.saturating_sub(last_frame.elapsed().as_millis() as u64) as i32 } else { 400 };
         unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, wait) };
 

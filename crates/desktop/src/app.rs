@@ -36,7 +36,7 @@ pub enum Event {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Power { Off, Reboot }
+pub enum Power { Off, Reboot, Logout }
 
 pub enum Action { Open(AppKind, Option<PathBuf>), Close, Toast(String), SettingsChanged, Restart }
 
@@ -80,7 +80,8 @@ pub fn home() -> PathBuf { std::env::var_os("HOME").map_or_else(|| PathBuf::from
 
 impl Settings {
     fn path() -> PathBuf { home().join(".config/desktop.conf") }
-    pub fn load() -> Self { std::fs::read_to_string(Self::path()).map(|s| Self::parse(&s)).unwrap_or_default() }
+    /// The user's own choices, or else those made when the computer was set up.
+    pub fn load() -> Self { std::fs::read_to_string(Self::path()).or_else(|_| std::fs::read_to_string("/etc/desktop.conf")).map(|s| Self::parse(&s)).unwrap_or_default() }
     pub fn parse(text: &str) -> Self {
         let mut s = Settings::default();
         for line in text.lines() {

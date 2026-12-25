@@ -1,6 +1,7 @@
 //! Windows, menu bar, dock, launcher, and the compositor that puts them on screen.
-use crate::{app::*, apps, gfx::*, icons, lang, wallpaper};
+use crate::{app::*, apps, gate::{explain, Gate, Out, System}, gfx::*, icons, lang, wallpaper};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const BAR_H: i32 = 28;
@@ -59,6 +60,10 @@ pub struct Desktop {
     toasts: Vec<(String, Instant)>,
     clock: String,
     last_tick: Instant,
+    /// The wizard, login or lock screen. While there is one, nothing else is shown or gets any input.
+    gate: Option<Gate>,
+    sys: Option<Arc<dyn System>>,
+    user: String,
     pub on_power: Box<dyn Fn(Power)>,
     pub save_settings: bool,
 }
@@ -68,6 +73,7 @@ const SYS: u32 = 1000;
 const C_ABOUT: u32 = SYS; const C_SETTINGS: u32 = SYS + 1; const C_REBOOT: u32 = SYS + 2; const C_OFF: u32 = SYS + 3;
 const C_QUIT: u32 = SYS + 4; const C_MIN: u32 = SYS + 5; const C_ZOOM: u32 = SYS + 6; const C_CLOSE: u32 = SYS + 7;
 const C_LEFT: u32 = SYS + 8; const C_RIGHT: u32 = SYS + 9; const C_NEW: u32 = SYS + 10; const C_FIND: u32 = SYS + 11;
+const C_LOCK: u32 = SYS + 12; const C_LOGOUT: u32 = SYS + 13;
 
 impl Desktop {
     pub fn new(w: i32, h: i32, settings: Settings) -> Self {
@@ -77,7 +83,7 @@ impl Desktop {
             w, h, frame: Canvas::new(w, h), wall: wallpaper::draw(settings.wallpaper, w, h), wins: vec![], next_id: 1, dirty: rect(0, 0, w, h),
             settings, clipboard: String::new(), mouse: (w / 2, h / 2), mods: Mods::default(), drag: Drag::None, last_down: (now, -99, -99, 0),
             hovered: None, dock_hot: false, menu: None, launcher: None, confirm: None, toasts: vec![], clock: String::new(), last_tick: now,
-            on_power: Box::new(|_| {}), save_settings: true,
+            gate: None, sys: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
         };
         d.clock = d.clock_text();
         d
@@ -242,13 +248,65 @@ impl Desktop {
     }
 
     fn apply_settings(&mut self) {
+        self.show_settings();
+        if self.save_settings {
+            if let Err(e) = self.settings.save() { self.toast(trf("Pengaturan tidak tersimpan: {}", e)) }
+        }
+    }
+
+    fn show_settings(&mut self) {
         set_theme(&self.settings);
         self.wall = wallpaper::draw(self.settings.wallpaper, self.w, self.h);
         self.clock = self.clock_text();
         self.focus_changed();
         self.damage_all();
-        if self.save_settings {
-            if let Err(e) = self.settings.save() { self.toast(trf("Pengaturan tidak tersimpan: {}", e)) }
+    }
+
+    // ---- wizard, login and lock ----------------------------------------------------------
+
+    /// Begin with the wizard or the login screen, or straight with the user who needs no password.
+    pub fn start(&mut self, sys: Arc<dyn System>) {
+        self.sys = Some(sys.clone());
+        let auto = sys.autologin();
+        let new = sys.users().is_empty();
+        self.gate = Some(if new { Gate::setup(sys, self.settings.clone()) } else { Gate::login(sys, self.settings.clone()) });
+        self.damage_all();
+        if let Some(u) = auto { self.gate_out(Out::Enter(u, None)) }
+    }
+
+    /// Ask for the password before anything on the screen can be seen or used again.
+    pub fn lock(&mut self) {
+        let Some(sys) = self.sys.clone().filter(|_| self.gate.is_none()) else { return };
+        self.close_menu();
+        (self.drag, self.launcher, self.confirm, self.dock_hot) = (Drag::None, None, None, false);
+        self.gate = Some(Gate::lock(sys, self.settings.clone(), &self.user));
+        self.damage_all();
+    }
+
+    fn gate_out(&mut self, o: Out) {
+        match o {
+            Out::Nothing => {}
+            Out::Draw => self.damage(Gate::panel(self.w, self.h)),
+            Out::Look(s) => {
+                let paper = s.wallpaper != self.settings.wallpaper;
+                self.settings = s;
+                set_theme(&self.settings);
+                if paper { self.wall = wallpaper::draw(self.settings.wallpaper, self.w, self.h) }
+                self.damage_all()
+            }
+            Out::Enter(user, first) => {
+                let Some(sys) = &self.sys else { return };
+                if let Err(e) = sys.enter(&user) {
+                    if let Some(g) = &mut self.gate { g.fail(explain(&e)) }
+                    return self.damage_all();
+                }
+                self.user = user;
+                self.gate = None;
+                match first { Some(s) => { self.settings = s; self.apply_settings() } None => { self.settings = Settings::load(); self.show_settings() } }
+                if std::env::var_os("AMR_VOLATILE").is_some() { self.toast(tr("Penyimpanan tidak ditemukan. Berkas hilang saat komputer mati.")) }
+            }
+            Out::Unlock => { self.gate = None; self.redraw_all() }
+            Out::Power(p) => (self.on_power)(p),
         }
     }
 
@@ -257,6 +315,7 @@ impl Desktop {
     fn menus(&self) -> Vec<(String, Vec<MenuItem>)> {
         let mut v = vec![(String::new(), vec![item(tr("Tentang Komputer Ini"), None, C_ABOUT), item(tr("Pengaturan…"), Some(','), C_SETTINGS), item(tr("Cari…"), Some(' '), C_FIND),
                                               separator(), item(tr("Mulai Ulang…"), None, C_REBOOT), item(tr("Matikan…"), None, C_OFF)])];
+        if self.sys.is_some() { v[0].1.splice(3..3, [separator(), item(tr("Kunci Layar"), Some('l'), C_LOCK), item(tr("Keluar Akun…"), None, C_LOGOUT)]); }
         let Some(i) = self.focused() else {
             v.push((AppKind::Files.name().into(), vec![item(tr("Jendela Berkas Baru"), Some('n'), C_NEW)]));
             return v;
@@ -319,6 +378,8 @@ impl Desktop {
             (C_FIND, _) => self.open_launcher(),
             (C_REBOOT, _) => { self.confirm = Some(Power::Reboot); self.damage_all() }
             (C_OFF, _) => { self.confirm = Some(Power::Off); self.damage_all() }
+            (C_LOGOUT, _) => { self.confirm = Some(Power::Logout); self.damage_all() }
+            (C_LOCK, _) => self.lock(),
             (C_NEW, None) => self.open(AppKind::Files, None),
             (C_NEW, Some(i)) => self.open(self.wins[i].kind, None),
             (C_QUIT, Some(i)) => {
@@ -428,6 +489,7 @@ impl Desktop {
 
     pub fn key(&mut self, key: Key) {
         let mods = self.mods;
+        if let Some(g) = &mut self.gate { let o = g.key(key, mods, self.w, self.h); return self.gate_out(o) }
         if self.confirm.is_some() {
             match key { Key::Enter => self.power(true), Key::Esc => self.power(false), _ => {} }
             return;
@@ -493,6 +555,7 @@ impl Desktop {
         let (x, y) = (x.clamp(0, self.w - 1), y.clamp(0, self.h - 1));
         if (x, y) == self.mouse { return }
         self.mouse = (x, y);
+        if self.gate.is_some() { return }
         match self.drag {
             Drag::Move { id, dx, dy } => {
                 let Some(i) = self.index(id) else { return };
@@ -545,6 +608,7 @@ impl Desktop {
 
     pub fn button(&mut self, down: bool, right: bool) {
         let (x, y) = self.mouse;
+        if let Some(g) = &mut self.gate { if down { let o = g.click(x, y, self.w, self.h); self.gate_out(o) } return }
         if !down {
             match std::mem::replace(&mut self.drag, Drag::None) {
                 Drag::Content { id } => if let Some(i) = self.index(id) {
@@ -629,7 +693,7 @@ impl Desktop {
 
     pub fn wheel(&mut self, dy: i32) {
         let (x, y) = self.mouse;
-        if self.launcher.is_some() || self.confirm.is_some() || self.menu.is_some() { return }
+        if self.gate.is_some() || self.launcher.is_some() || self.confirm.is_some() || self.menu.is_some() { return }
         if let Some(i) = self.window_at(x, y) {
             let (id, r) = (self.wins[i].id, self.wins[i].rect);
             self.with_app(id, |a, cx| a.event(Event::Wheel { x: x - r.x, y: y - r.y - TITLE_H, dy }, cx));
@@ -640,10 +704,11 @@ impl Desktop {
 
     pub fn fds(&self) -> Vec<(u32, i32)> { self.wins.iter().filter_map(|w| Some((w.id, w.app.fd()?))).collect() }
     pub fn readable(&mut self, id: u32) { self.with_app(id, |a, cx| a.readable(cx)) }
-    pub fn busy(&self) -> bool { !self.dirty.is_empty() || self.wins.iter().any(|w| w.motion.is_some() || (w.stale && !w.minimized)) }
+    pub fn busy(&self) -> bool { if let Some(g) = &self.gate { return !self.dirty.is_empty() || g.working() } !self.dirty.is_empty() || self.wins.iter().any(|w| w.motion.is_some() || (w.stale && !w.minimized)) }
 
     pub fn tick(&mut self) {
         let now = Instant::now();
+        if let Some(g) = &mut self.gate { let o = g.tick(); self.gate_out(o) }
         let n = self.toasts.len();
         self.toasts.retain(|t| now - t.1 < TOAST);
         if n != self.toasts.len() { self.damage(self.toast_area()) }
@@ -679,6 +744,16 @@ impl Desktop {
 
     /// Redraw whatever changed into `frame`; returns the part that is different.
     pub fn render(&mut self) -> Option<Rect> {
+        if let Some(g) = &mut self.gate {
+            let d = std::mem::take(&mut self.dirty);
+            if d.is_empty() { return None }
+            self.frame.set_clip(d);
+            if d.right() > Gate::panel(self.w, self.h).right() { self.frame.blit_rounded(&self.wall, 0, 0, 0) }
+            g.draw(&mut self.frame, self.w, self.h);
+            let b = self.frame.bounds();
+            self.frame.set_clip(b);
+            return Some(d);
+        }
         let now = Instant::now();
         let front = self.focused();
         for i in 0..self.wins.len() {
@@ -772,7 +847,7 @@ impl Desktop {
             f.shadow(r, 14, SHADOW, 10, 110);
             f.rrect(r, 14, t.panel);
             f.rrect_outline(r, 14, 1.0, t.line);
-            let (q, b) = if p == Power::Off { (tr("Matikan komputer?"), tr("Matikan")) } else { (tr("Mulai ulang komputer?"), tr("Mulai Ulang")) };
+            let (q, b) = match p { Power::Off => (tr("Matikan komputer?"), tr("Matikan")), Power::Reboot => (tr("Mulai ulang komputer?"), tr("Mulai Ulang")), Power::Logout => (tr("Keluar dari akun ini?"), tr("Keluar")) };
             f.text(r.x + 24, r.y + 26, Face::Bold, 16.0, t.text, q);
             f.text(r.x + 24, r.y + 58, Face::Ui, 13.0, t.dim, tr("Program yang masih berjalan akan dihentikan."));
             button(f, no, tr("Batal"), false);

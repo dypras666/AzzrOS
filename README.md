@@ -5,8 +5,9 @@ A small desktop operating system for ARM64 computers. The kernel is Armbian's; e
 | Part | What it is | Where |
 |---|---|---|
 | Boot program | UEFI, unpacks the kernel, falls back if an updated kernel fails | `crates/loader` |
-| System | init, drivers, network, shell and 45 tools in one static program | `crates/os` |
+| System | init, drivers, network, accounts, shell and 55 tools in one static program | `crates/os` |
 | Desktop | Compositor, dock, menu bar, search, 7 programs. No X11, Wayland or GTK | `crates/desktop` |
+| Accounts | Users, passwords and groups in the usual Linux files | `crates/accounts` |
 | Kernel packages | Signature check, unpacking, choice of drivers | `crates/kpkg` |
 | Image builder | GPT, FAT, initrd | `crates/mkimage`, `crates/gptlite` |
 
@@ -28,8 +29,28 @@ The desktop takes on the size of the QEMU window, full screen included.
 | ⌘ Tab | Next window |
 | ⌘ N / W / M / Q | New / close / minimise / quit |
 | ⌘ C / V / X / Z / S | Copy / paste / cut / undo / save |
+| ⌘ L | Lock the screen |
 
 ⌘ is the Super/Windows key; Alt works too. Drag a window to the left, right or top edge to tile it.
+
+## First start and accounts
+
+The first start asks for a language, a computer name and time zone, the first account, and a look. A board without a screen asks the same on its serial port.
+The first account is an administrator. More are added under Settings > Users, or in the terminal:
+
+```bash
+sudo useradd -c "Sari Dewi" sari    # asks for a password; add -G sudo for an administrator
+sudo usermod -aG sudo sari          # make an administrator; -rG takes it back
+sudo userdel sari                   # keeps the files; -r deletes them too
+passwd                              # change your own password
+```
+
+- Accounts are in `/etc/passwd`, `/etc/shadow` and `/etc/group`, with SHA-512 passwords. `/etc` is in memory; the lasting copy is `/data/etc`.
+- The desktop runs as whoever logged in, not as root. Administrators use `sudo`, and may update the kernel without a password because kernels are signed.
+- People cannot read each other's files. FAT32 has no owners, so each home in `/data/home` is mounted with its user as the owner of everything in it.
+- The disk is not encrypted: whoever takes it out can read it.
+- On an installation from before there were accounts, the existing files go to the first account.
+- A forgotten password can only be replaced by another administrator, with `sudo passwd NAME`.
 
 ## Languages
 
@@ -67,16 +88,16 @@ The first start stretches the data partition to the end of the disk and formats 
 
 - Ordinary Linux programs (Firefox, LibreOffice, `apt` packages) do not run: there is no glibc, X11, Wayland or package manager.
 - No Wi-Fi, sound, Bluetooth, GPU acceleration or HTTPS yet. Network is wired, IPv4 only.
-- One user, root, without a password. Do not keep important data on it or use it on a network you do not trust.
+- One person at a time: logging out closes that person's programs. No remote login.
 - US keyboard layout only. The shell has no `if`, `for` or `$(...)` yet.
-- Files are kept on FAT32: at most 4 GB each, without permissions.
+- Files are kept on FAT32: at most 4 GB each. They have no permissions of their own: everything in a home belongs to its user.
 
 ## Tests
 
 ```bash
 cargo test --release            # SHOTS=dir keeps pictures of the desktop
 cargo test -p desktop           # debug build: also checks that button texts fit
-python3 tests/vm.py dir         # boots in QEMU; needs a test image, see the top of the file
+python3 tests/vm.py dir         # boots three machines in QEMU at once; needs a test image, see the top of the file
 python3 tests/vm.py dir kernel  # kernel update, fallback and rollback; downloads about 90 MB
 ```
 

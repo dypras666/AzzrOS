@@ -155,7 +155,8 @@ fn screen_changes_size() {
 #[test]
 fn all_languages() {
     std::env::set_var("AMR_KERNEL", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/kernel.sh"));
-    for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() {
+    // Theme, language and fonts belong to a thread, so the languages can take their turns at the same time.
+    std::thread::scope(|t| for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() { t.spawn(move || {
         let mut d = Desktop::new(1280, 800, Settings { lang: i, ..Default::default() });
         d.save_settings = false;
         for k in [AppKind::Files, AppKind::Editor, AppKind::Monitor, AppKind::Calc, AppKind::About] {
@@ -184,7 +185,7 @@ fn all_languages() {
         d.key(Key::Esc);
         settle(&mut d);
         assert_damage_is_complete(&mut d, code);
-    }
+    }); });
 }
 
 #[test]
@@ -202,4 +203,170 @@ fn frame_time() {
     let t = Instant::now();
     for i in 0..60 { d.pointer(x + 200 + i, y + 12); d.render(); }
     println!("moving a window: {:?}", t.elapsed() / 60);
+}
+
+/// Accounts without a system behind them. `enter` does nothing, so the test stays whoever it is.
+struct Fake { users: std::sync::Mutex<Vec<accounts::User>>, made: std::sync::Mutex<Option<desktop::gate::New>>, auto: Option<String> }
+impl Fake {
+    fn with(names: &[(&str, &str)]) -> std::sync::Arc<Fake> {
+        let u = names.iter().enumerate().map(|(i, (n, f))| accounts::User { name: n.to_string(), uid: 1000 + i as u32, gid: 1000 + i as u32, full: f.to_string(), home: format!("/home/{n}").into(), shell: "/bin/sh".into() }).collect();
+        std::sync::Arc::new(Fake { users: std::sync::Mutex::new(u), made: Default::default(), auto: None })
+    }
+}
+impl desktop::gate::System for Fake {
+    fn users(&self) -> Vec<accounts::User> { self.users.lock().unwrap().clone() }
+    fn host(&self) -> String { "azzros".into() }
+    fn defaults(&self) -> Settings { Settings::default() }
+    fn autologin(&self) -> Option<String> { self.auto.clone() }
+    fn check(&self, u: &str, p: &str) -> Result<(), accounts::Error> { if p == "rahasia" && u == self.users.lock().unwrap().last().unwrap().name { Ok(()) } else { Err(accounts::Error::WrongPassword) } }
+    fn create(&self, n: &desktop::gate::New) -> Result<(), accounts::Error> { *self.made.lock().unwrap() = Some(n.clone()); Ok(()) }
+    fn enter(&self, _: &str) -> Result<(), accounts::Error> { Ok(()) }
+}
+
+/// The wizard with the keyboard alone, from the first page to the desktop.
+#[test]
+fn wizard() {
+    let sys = Fake::with(&[]);
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    d.start(sys.clone());
+    settle(&mut d);
+    shot(&d.frame, "wizard-1-language");
+    d.key(Key::Down); // English
+    d.key(Key::Up);
+    d.key(Key::Enter);
+    keys(&mut d, " Dapur\n"); // a space becomes a dash, capitals become small
+    settle(&mut d);
+    shot(&d.frame, "wizard-2-computer");
+    assert!(sys.made.lock().unwrap().is_none());
+    keys(&mut d, "Budi Santoso\n\nrahasia\nrahasiX\n");
+    settle(&mut d);
+    shot(&d.frame, "wizard-3-account");
+    keys(&mut d, "rahasia\n"); // the wrong repetition was cleared and has the focus
+    settle(&mut d);
+    d.key(Key::Right); // dark
+    settle(&mut d);
+    shot(&d.frame, "wizard-4-look");
+    assert_damage_is_complete(&mut d, "wizard");
+    d.key(Key::Enter);
+    settle(&mut d);
+    settle(&mut d);
+    let n = sys.made.lock().unwrap().clone().expect("an account was made");
+    assert_eq!((n.host.as_str(), n.full.as_str(), n.user.as_str(), n.password.as_str(), n.autologin, n.settings.dark), ("azzros-dapur", "Budi Santoso", "budi", "rahasia", false, true));
+    shot(&d.frame, "wizard-5-desktop");
+    assert_damage_is_complete(&mut d, "after the wizard");
+}
+
+#[test]
+fn login_and_lock() {
+    let sys = Fake::with(&[("budi", "Budi Santoso"), ("sari", "Sari Dewi"), ("tamu", "")]);
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    d.start(sys);
+    d.key(Key::Up); // the last of the three
+    keys(&mut d, "salah\n");
+    settle(&mut d);
+    shot(&d.frame, "login-wrong");
+    cmd(&mut d, Key::Char(' '));
+    d.open(AppKind::Calc, None);
+    settle(&mut d);
+    assert!(d.front_rect().is_some());
+    keys(&mut d, "rahasia\n");
+    settle(&mut d);
+    shot(&d.frame, "login-done");
+    // Locked: nothing of the desktop is left on the screen, and no key gets through to it.
+    cmd(&mut d, Key::Char('l'));
+    settle(&mut d);
+    let locked = d.frame.px.clone();
+    shot(&d.frame, "lock");
+    for k in [Key::Esc, Key::Tab, Key::Enter] { d.key(k) }
+    cmd(&mut d, Key::Char('q'));
+    click(&mut d, 27, 10);
+    click(&mut d, 640, 755);
+    settle(&mut d);
+    assert!(locked[..1280 * 28].iter().zip(&d.frame.px).filter(|(a, b)| a != b).count() == 0, "no menu bar");
+    keys(&mut d, "rahasia\n");
+    settle(&mut d);
+    assert!(d.front_rect().is_some(), "the calculator is still open");
+    assert_damage_is_complete(&mut d, "unlocked");
+}
+
+/// Every page in every language and on small screens. The buttons check in a debug build that their text fits.
+#[test]
+fn gate_everywhere() {
+    for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() {
+        for (w, h) in [(1280, 800), (800, 480)] {
+            let mut d = Desktop::new(w, h, Settings { lang: i, ..Default::default() });
+            d.save_settings = false;
+            d.start(Fake::with(&[]));
+            for (page, s) in ["\n", "\n", "Budi\n\nrahasia\nrahasia\n", ""].iter().enumerate() {
+                d.tick(); d.render();
+                shot(&d.frame, &format!("gate-{code}-{w}-{page}"));
+                keys(&mut d, s);
+            }
+            let mut d = Desktop::new(w, h, Settings { lang: i, dark: true, ..Default::default() });
+            d.start(Fake::with(&[("budi", "Budi Santoso"), ("sari", "Sari Dewi")]));
+            d.render();
+            shot(&d.frame, &format!("gate-{code}-{w}-login"));
+        }
+    }
+}
+
+/// The account page: which commands it runs, and what they get to read. Every form is painted in every language.
+#[test]
+fn managing_accounts() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("azzros-users-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    let store = accounts::Store { etc: dir.join("etc"), keep: None };
+    store.restore().unwrap();
+    store.add("budi", "Budi Santoso", "rahasia", true, true).unwrap();
+    store.add("sari", "Sari Dewi", "kopi-susu", false, false).unwrap();
+    for tool in ["sudo", "passwd"] {
+        let (f, log) = (dir.join("bin").join(tool), dir.join("log"));
+        std::fs::write(&f, format!("#!/bin/sh\nread p\nread n\necho \"{tool} $*|$p|$n\" >> {}\n[ \"$p\" = rahasia ] || {{ echo '{tool}: wrong password' >&2; exit 1; }}\n", log.display())).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::thread::scope(|t| for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() {
+        let dir = &dir;
+        t.spawn(move || {
+            desktop::apps::users::pretend(dir.join("etc"), dir.join("bin"), 1000);
+            let mut d = Desktop::new(1280, 800, Settings { lang: i, dark: i % 2 == 1, ..Default::default() });
+            d.save_settings = false;
+            d.open(AppKind::Settings, None);
+            let (x, y) = d.front_origin().unwrap();
+            let at = |d: &mut Desktop, px: i32, py: i32| click(d, x + 204 + px, y + 38 + py);
+            click(&mut d, x + 60, y + 38 + 24 + 6 * 34);
+            settle(&mut d);
+            shot(&d.frame, &format!("users-{code}-list"));
+            at(&mut d, 20, 64 + 88 + 12 + 16); // new account
+            keys(&mut d, "Tono Wijaya\n\nabc\n");
+            settle(&mut d);
+            shot(&d.frame, &format!("users-{code}-add"));
+            d.key(Key::Esc);
+            at(&mut d, 20, 64 + 44 + 20); // Sari
+            for (n, dy) in [(0, 50), (1, 80)] { // administrator, automatic login; French needs a second row of buttons
+                at(&mut d, 8, 64 + 88 + 12 + dy + if code == &"fr" { 42 } else { 0 } + 8);
+                settle(&mut d);
+                shot(&d.frame, &format!("users-{code}-ask{n}"));
+                d.key(Key::Esc);
+            }
+            if i != 0 { return }
+            let answer = |d: &mut Desktop| { std::thread::sleep(Duration::from_millis(1100)); settle(d) };
+            at(&mut d, 20, 64 + 88 + 12 + 16);
+            keys(&mut d, "Tono Wijaya\n\nteh manis\nteh manis\nsalah\n");
+            answer(&mut d);
+            shot(&d.frame, "users-wrong");
+            keys(&mut d, "rahasia\n");
+            answer(&mut d);
+            at(&mut d, 8, 64 + 88 + 12 + 58);
+            keys(&mut d, "rahasia\n");
+            answer(&mut d);
+            assert_damage_is_complete(&mut d, "accounts");
+        });
+    });
+    assert_eq!(std::fs::read_to_string(dir.join("log")).unwrap().lines().collect::<Vec<_>>(), [
+        "sudo -S useradd -P -c Tono Wijaya tono|salah|teh manis", "sudo -S useradd -P -c Tono Wijaya tono|rahasia|teh manis", "sudo -S usermod -aG sudo sari|rahasia|"]);
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+accounts = { path = "../accounts" }
 fontdue = { version = "0.9.3", default-features = false, features = ["hashbrown"] }
 libc = "0.2"
 vte = "0.15"

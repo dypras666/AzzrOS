@@ -1,12 +1,14 @@
+use super::users::Users;
 use crate::{app::*, gfx::*, lang::LANGS, wallpaper};
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 
 #[derive(Default)]
-pub struct SettingsApp { page: usize, thumbs: Vec<Canvas>, net: Vec<(String, String)>, kernel: Kernel }
-const PAGES: [&str; 6] = ["Tampilan", "Latar Belakang", "Waktu", "Jaringan", "Bahasa", "Kernel"];
+pub struct SettingsApp { w: i32, page: usize, thumbs: Vec<Canvas>, net: Vec<(String, String)>, kernel: Kernel, users: Users }
+const PAGES: [&str; 7] = ["Tampilan", "Latar Belakang", "Waktu", "Jaringan", "Bahasa", "Kernel", "Pengguna"];
 const KERNEL: usize = 5;
+const USERS: usize = 6;
 
 /// What the `kernel` command said; it does the work, so that a slow download never holds up the desktop.
 #[derive(Default)]
@@ -142,6 +144,7 @@ impl App for SettingsApp {
                 c.text(x, 132, Face::Ui, 13.0, t.dim, tr("WIB +7, WITA +8, WIT +9"));
             }
             4 => for (i, l) in LANGS.iter().enumerate() { button(c, tongue(i as i32), l.1, i == s.lang) },
+            USERS => self.users.draw(c, x),
             KERNEL => {
                 let k = &self.kernel;
                 for (i, (n, v)) in [("Sedang dipakai", &k.running), ("Bawaan", &k.factory)].into_iter().enumerate() {
@@ -182,10 +185,11 @@ impl App for SettingsApp {
         }
     }
     fn event(&mut self, e: Event, cx: &mut Cx) -> bool {
+        if let (Event::Key { key, mods }, USERS) = (e, self.page) { return self.users.key(key, mods) }
         let Event::Down { x, y, .. } = e else { return false };
         if x < SIDE {
             let i = (y - 12).div_euclid(34);
-            if (0..PAGES.len() as i32).contains(&i) { self.page = i as usize; self.net = addresses(); if self.page == KERNEL && self.kernel.running.is_empty() { self.kernel.start(&["status"]) } }
+            if (0..PAGES.len() as i32).contains(&i) { self.page = i as usize; self.net = addresses(); if self.page == USERS { self.users.reload() } if self.page == KERNEL && self.kernel.running.is_empty() { self.kernel.start(&["status"]) } }
             return true;
         }
         let old = cx.settings.clone();
@@ -198,6 +202,7 @@ impl App for SettingsApp {
             1 => if let Some(i) = pick(wallpaper::NAMES.len() as i32, thumb) { cx.settings.wallpaper = i as usize },
             2 => if let Some(i) = pick(2, step) { cx.settings.utc_offset = (cx.settings.utc_offset + 2 * i - 1).clamp(-12, 14) },
             4 => if let Some(i) = pick(LANGS.len() as i32, tongue) { cx.settings.lang = i as usize },
+            USERS => { self.users.click(x, y, SIDE + 28, self.w - SIDE - 56); }
             KERNEL if self.kernel.job.is_none() => {
                 let k = &mut self.kernel;
                 if let Some(i) = pick(2, branch) { if k.edge != (i == 1) { k.edge = i == 1; k.checked = false; k.error.clear() } }
@@ -212,8 +217,10 @@ impl App for SettingsApp {
         if *cx.settings != old { remember(cx.settings); cx.actions.push(Action::SettingsChanged) }
         true
     }
+    fn resized(&mut self, w: i32, _h: i32) { self.w = w }
     fn tick(&mut self) -> bool {
         if self.kernel.poll() && self.page == KERNEL { return true }
+        if self.users.poll() && self.page == USERS { return true }
         if self.page != 3 { return false }
         let n = addresses();
         let ch = n != self.net;

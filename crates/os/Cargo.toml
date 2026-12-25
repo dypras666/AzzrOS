@@ -8,6 +8,7 @@ name = "amros"
 path = "src/main.rs"
 
 [dependencies]
+accounts = { path = "../accounts" }
 desktop = { path = "../desktop" }
 kpkg = { path = "../kpkg" }
 libc = "0.2"
