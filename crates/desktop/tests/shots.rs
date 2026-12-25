@@ -1,36 +1,9 @@
 //! Drives the desktop without a screen; set SHOTS=dir to keep pictures of it.
-use desktop::{app::*, gfx::Canvas, wm::*};
+use desktop::{app::*, wm::*};
 use std::time::{Duration, Instant};
 
-fn settle(d: &mut Desktop) {
-    let end = Instant::now() + Duration::from_millis(400);
-    while Instant::now() < end {
-        for (id, _) in d.fds() { d.readable(id) }
-        d.tick();
-        d.render();
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-fn shot(c: &Canvas, name: &str) {
-    let Ok(dir) = std::env::var("SHOTS") else { return };
-    let f = std::fs::File::create(format!("{dir}/{name}.png")).unwrap();
-    let mut e = png::Encoder::new(f, c.w as u32, c.h as u32);
-    e.set_color(png::ColorType::Rgb);
-    let data: Vec<u8> = c.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
-    e.write_header().unwrap().write_image_data(&data).unwrap();
-}
-fn click(d: &mut Desktop, x: i32, y: i32) { d.pointer(x, y); d.button(true, false); d.button(false, false) }
-fn keys(d: &mut Desktop, s: &str) { for c in s.chars() { d.key(if c == '\n' { Key::Enter } else { Key::Char(c) }) } }
-fn cmd(d: &mut Desktop, k: Key) { d.set_mods(Mods { cmd: true, ..Default::default() }); d.key(k); d.set_mods(Mods::default()) }
-
-/// Partial redraws must give exactly what a full redraw gives.
-fn assert_damage_is_complete(d: &mut Desktop, what: &str) {
-    let part = d.frame.px.clone();
-    d.redraw_all();
-    d.render();
-    let bad = part.iter().zip(&d.frame.px).filter(|(a, b)| a != b).count();
-    assert_eq!(bad, 0, "{what}: {bad} pixels were left stale");
-}
+mod common;
+use common::*;
 
 #[test]
 fn a_session() {
@@ -116,6 +89,77 @@ fn a_session() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
+/// Cut and paste with the right button and with Ctrl, and the calculator's amounts in rupiah.
+#[test]
+fn files_move_and_rupiah() {
+    let dir = std::env::temp_dir().join(format!("azzros-move-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    std::fs::create_dir_all(dir.join("b")).unwrap();
+    std::fs::write(dir.join("a/x.txt"), "hi").unwrap();
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    let ctrl = |d: &mut Desktop, c| { d.set_mods(Mods { ctrl: true, ..Default::default() }); d.key(Key::Char(c)); d.set_mods(Mods::default()) };
+    // Windows look at their folder once a second, so wait for that too.
+    let done = |d: &mut Desktop, p: &std::path::Path| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !p.exists() && Instant::now() < end { settle(d) }
+        assert!(p.exists(), "{p:?}");
+        std::thread::sleep(Duration::from_millis(1100));
+        settle(d);
+    };
+
+    d.open(AppKind::Files, Some(dir.join("a")));
+    settle(&mut d);
+    let (x, y) = d.front_origin().unwrap();
+    // The first file: right of the side bar, below the title and the tool bar.
+    d.pointer(x + 168 + 60, y + 38 + 44 + 40);
+    d.button(true, true);
+    d.button(false, true);
+    settle(&mut d);
+    shot(&d.frame, "files-context");
+    assert_damage_is_complete(&mut d, "context menu");
+    // Open, New Folder, Rename, a line, Cut.
+    click(&mut d, x + 168 + 60 + 40, y + 38 + 44 + 40 + 6 + 3 * 25 + 11 + 12);
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "context menu closed");
+    d.open(AppKind::Files, Some(dir.join("b")));
+    ctrl(&mut d, 'v');
+    done(&mut d, &dir.join("b/x.txt"));
+    assert!(!dir.join("a/x.txt").exists(), "it was moved");
+    settle(&mut d);
+    d.key(Key::Char('x'));
+    ctrl(&mut d, 'c');
+    ctrl(&mut d, 'v');
+    done(&mut d, &dir.join("b/x 2.txt"));
+    assert!(dir.join("b/x.txt").exists(), "it was copied");
+
+    // In the corner there is no room to the right of the pointer, nor below it.
+    cmd(&mut d, Key::Char('q'));
+    d.open(AppKind::Files, Some(dir.join("b")));
+    let (x, y) = d.front_origin().unwrap();
+    click(&mut d, x + 60, y + 19);
+    d.pointer(1270, 700);
+    d.button(true, true);
+    d.button(false, true);
+    settle(&mut d);
+    shot(&d.frame, "files-context-corner");
+    assert_damage_is_complete(&mut d, "context menu in the corner");
+    d.key(Key::Esc);
+
+    d.open(AppKind::Calc, None);
+    keys(&mut d, "1.500.000*2");
+    settle(&mut d);
+    shot(&d.frame, "calc-typing");
+    d.key(Key::Enter);
+    settle(&mut d);
+    shot(&d.frame, "calc-rupiah");
+    let (x, y) = d.front_origin().unwrap();
+    click(&mut d, x + 30, y + 38 + 22);
+    settle(&mut d);
+    shot(&d.frame, "calc-plain");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn screen_changes_size() {
     let mut d = Desktop::new(1280, 800, Settings::default());
@@ -154,8 +198,9 @@ fn screen_changes_size() {
 /// Every program in every language; in a debug build this also fails if a button is too small for its text.
 #[test]
 fn all_languages() {
-    std::env::set_var("AMR_KERNEL", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/kernel.sh"));
-    for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() {
+    std::env::set_var("AMR_UPDATE", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/update.sh"));
+    // Theme, language and fonts belong to a thread, so the languages can take their turns at the same time.
+    std::thread::scope(|t| for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() { t.spawn(move || {
         let mut d = Desktop::new(1280, 800, Settings { lang: i, ..Default::default() });
         d.save_settings = false;
         for k in [AppKind::Files, AppKind::Editor, AppKind::Monitor, AppKind::Calc, AppKind::About] {
@@ -172,9 +217,12 @@ fn all_languages() {
         click(&mut d, x + 60, y + 38 + 24 + 5 * 34);
         std::thread::sleep(Duration::from_millis(900));
         settle(&mut d);
-        click(&mut d, x + 250, y + 38 + 316); // check
-        for _ in 0..3 { settle(&mut d) }
-        shot(&d.frame, &format!("lang-{code}-kernel"));
+        click(&mut d, x + 250, y + 38 + 368); // check
+        for _ in 0..4 { settle(&mut d) }
+        shot(&d.frame, &format!("lang-{code}-updates"));
+        click(&mut d, x + 60, y + 38 + 24 + 7 * 34);
+        settle(&mut d);
+        shot(&d.frame, &format!("lang-{code}-lock"));
         click(&mut d, 80, 10);
         settle(&mut d);
         d.key(Key::Esc);
@@ -184,7 +232,7 @@ fn all_languages() {
         d.key(Key::Esc);
         settle(&mut d);
         assert_damage_is_complete(&mut d, code);
-    }
+    }); });
 }
 
 #[test]
@@ -202,4 +250,262 @@ fn frame_time() {
     let t = Instant::now();
     for i in 0..60 { d.pointer(x + 200 + i, y + 12); d.render(); }
     println!("moving a window: {:?}", t.elapsed() / 60);
+}
+
+/// Accounts without a system behind them. `enter` does nothing, so the test stays whoever it is.
+struct Fake { users: std::sync::Mutex<Vec<accounts::User>>, made: std::sync::Mutex<Option<desktop::gate::New>>, auto: Option<String> }
+impl Fake {
+    fn with(names: &[(&str, &str)]) -> std::sync::Arc<Fake> {
+        let u = names.iter().enumerate().map(|(i, (n, f))| accounts::User { name: n.to_string(), uid: 1000 + i as u32, gid: 1000 + i as u32, full: f.to_string(), home: format!("/home/{n}").into(), shell: "/bin/sh".into() }).collect();
+        std::sync::Arc::new(Fake { users: std::sync::Mutex::new(u), made: Default::default(), auto: None })
+    }
+}
+impl desktop::gate::System for Fake {
+    fn users(&self) -> Vec<accounts::User> { self.users.lock().unwrap().clone() }
+    fn host(&self) -> String { "azzros".into() }
+    fn defaults(&self) -> Settings { Settings::default() }
+    fn autologin(&self) -> Option<String> { self.auto.clone() }
+    fn check(&self, u: &str, p: &str) -> Result<(), accounts::Error> { if p == "rahasia" && u == self.users.lock().unwrap().last().unwrap().name { Ok(()) } else { Err(accounts::Error::WrongPassword) } }
+    fn create(&self, n: &desktop::gate::New) -> Result<(), accounts::Error> { *self.made.lock().unwrap() = Some(n.clone()); Ok(()) }
+    fn enter(&self, _: &str) -> Result<(), accounts::Error> { Ok(()) }
+}
+
+/// The wizard with the keyboard alone, from the first page to the desktop.
+#[test]
+fn wizard() {
+    let sys = Fake::with(&[]);
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    d.start(sys.clone());
+    settle(&mut d);
+    shot(&d.frame, "wizard-1-language");
+    d.key(Key::Down); // English
+    d.key(Key::Up);
+    d.key(Key::Enter);
+    keys(&mut d, " Dapur\n"); // a space becomes a dash, capitals become small
+    settle(&mut d);
+    shot(&d.frame, "wizard-2-computer");
+    assert!(sys.made.lock().unwrap().is_none());
+    keys(&mut d, "Budi Santoso\n\nrahasia\nrahasiX\n");
+    settle(&mut d);
+    shot(&d.frame, "wizard-3-account");
+    keys(&mut d, "rahasia\n"); // the wrong repetition was cleared and has the focus
+    settle(&mut d);
+    d.key(Key::Right); // dark
+    settle(&mut d);
+    shot(&d.frame, "wizard-4-look");
+    assert_damage_is_complete(&mut d, "wizard");
+    d.key(Key::Enter);
+    settle(&mut d);
+    settle(&mut d);
+    let n = sys.made.lock().unwrap().clone().expect("an account was made");
+    assert_eq!((n.host.as_str(), n.full.as_str(), n.user.as_str(), n.password.as_str(), n.autologin, n.settings.dark), ("azzros-dapur", "Budi Santoso", "budi", "rahasia", false, true));
+    shot(&d.frame, "wizard-5-desktop");
+    assert_damage_is_complete(&mut d, "after the wizard");
+}
+
+#[test]
+fn login_and_lock() {
+    let sys = Fake::with(&[("budi", "Budi Santoso"), ("sari", "Sari Dewi"), ("tamu", "")]);
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    d.start(sys);
+    d.key(Key::Up); // the last of the three
+    keys(&mut d, "salah\n");
+    settle(&mut d);
+    shot(&d.frame, "login-wrong");
+    cmd(&mut d, Key::Char(' '));
+    d.open(AppKind::Calc, None);
+    settle(&mut d);
+    assert!(d.front_rect().is_some());
+    keys(&mut d, "rahasia\n");
+    settle(&mut d);
+    shot(&d.frame, "login-done");
+    // Locked: nothing of the desktop is left on the screen, and no key gets through to it.
+    cmd(&mut d, Key::Char('l'));
+    settle(&mut d);
+    let locked = d.frame.px.clone();
+    shot(&d.frame, "lock");
+    for k in [Key::Esc, Key::Tab, Key::Enter] { d.key(k) }
+    cmd(&mut d, Key::Char('q'));
+    click(&mut d, 27, 10);
+    click(&mut d, 640, 755);
+    settle(&mut d);
+    assert!(locked[..1280 * 28].iter().zip(&d.frame.px).filter(|(a, b)| a != b).count() == 0, "no menu bar");
+    keys(&mut d, "rahasia\n");
+    settle(&mut d);
+    assert!(d.front_rect().is_some(), "the calculator is still open");
+    assert_damage_is_complete(&mut d, "unlocked");
+}
+
+/// Nobody touches the computer for a while.
+#[test]
+fn left_alone() {
+    let minutes = |d: &mut Desktop, n: u64| { d.last_input = Instant::now() - Duration::from_secs(n * 60); d.tick() };
+    let start = |settings: Settings| {
+        let mut d = Desktop::new(1280, 800, settings);
+        d.save_settings = false;
+        d.start(Fake::with(&[("budi", "Budi Santoso")]));
+        d
+    };
+    let lit = |d: &Desktop| d.frame.px.iter().filter(|p| **p & 0xffffff != 0).count();
+
+    // The clock comes up on the login screen too, and the key that ends it is not typed.
+    let mut d = start(Settings { idle: 5, ..Default::default() });
+    settle(&mut d);
+    let login = d.frame.px.clone();
+    minutes(&mut d, 4);
+    assert!(!d.resting() && d.wait() > 0);
+    minutes(&mut d, 5);
+    assert!(d.resting() && d.busy());
+    assert_eq!(d.render(), Some(d.frame.bounds()));
+    assert!(!d.busy() && d.render().is_none(), "painted once, then it sleeps");
+    assert!((100..20_000).contains(&lit(&d)), "a clock on black");
+    shot(&d.frame, "rest-clock");
+    d.key(Key::Char('x'));
+    settle(&mut d);
+    assert!(!d.resting());
+    assert_eq!(login.iter().zip(&d.frame.px).skip(1280 * 250).filter(|(a, b)| a != b).count(), 0, "nothing was typed into the password");
+
+    // With a user logged in. Going through the login screen would load the settings of whoever runs this test.
+    for (autolock, saver) in [(true, "clock"), (false, "clock"), (true, "off"), (false, "off"), (true, "none"), (false, "none")] {
+        let s = Settings::parse(&format!("idle_minutes=1\nautolock={}\nscreensaver={saver}\n", autolock as i32));
+        assert_eq!(Settings::parse(&s.serialize()), s);
+        let mut d = Desktop::new(1280, 800, s);
+        d.save_settings = false;
+        d.use_accounts(Fake::with(&[("budi", "Budi Santoso")]), "budi");
+        d.open(AppKind::Calc, None);
+        keys(&mut d, "12");
+        settle(&mut d);
+        click(&mut d, 27, 10); // a menu is open
+        settle(&mut d);
+        minutes(&mut d, 1);
+        let what = format!("lock {autolock}, saver {saver}");
+        assert_eq!((d.resting(), d.screen_off()), (saver != "none", saver == "off"), "{what}");
+        d.render();
+        if saver == "off" { assert_eq!((lit(&d), d.wait()), (0, -1), "{what}") }
+        if saver != "none" { d.button(true, false); d.button(false, false) }
+        settle(&mut d);
+        assert!(!d.resting());
+        assert_damage_is_complete(&mut d, &what);
+        // Only a locked screen has no menu bar: its clock is somewhere else and the wallpaper reaches the top.
+        assert_eq!(d.locked(), autolock, "{what}");
+        shot(&d.frame, &format!("rest-{saver}-{}", if autolock { "locked" } else { "open" }));
+        if autolock { keys(&mut d, "rahasia\n"); settle(&mut d); assert!(!d.locked(), "{what}") }
+        assert!(d.front_rect().is_some());
+    }
+
+    // Chosen in the settings: 5 minutes instead of 10, a dark screen, no lock.
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    d.use_accounts(Fake::with(&[("budi", "Budi Santoso")]), "budi");
+    d.open(AppKind::Settings, None);
+    let (x, y) = d.front_origin().unwrap();
+    for (px, py) in [(60, 24 + 7 * 34), (224, 108), (408, 190), (214, 246)] { click(&mut d, x + px, y + 38 + py); settle(&mut d) }
+    shot(&d.frame, "rest-settings");
+    minutes(&mut d, 4);
+    assert!(!d.resting());
+    minutes(&mut d, 5);
+    assert_eq!((d.resting(), d.screen_off(), d.locked()), (true, true, false));
+
+    // Programs that go on writing do not keep the computer busy.
+    let mut d = Desktop::new(1280, 800, Settings { idle: 1, ..Default::default() });
+    d.save_settings = false;
+    d.open(AppKind::Monitor, None);
+    settle(&mut d);
+    minutes(&mut d, 1);
+    d.render();
+    d.redraw_all();
+    d.toast("x");
+    d.tick();
+    assert!(!d.busy());
+    // Another size of screen, meanwhile.
+    d.resize(800, 600);
+    d.tick();
+    d.render();
+    assert!((100..20_000).contains(&lit(&d)));
+    d.set_mods(Mods { shift: true, ..Default::default() });
+    assert!(!d.resting(), "Shift alone is enough");
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "back from another size");
+}
+
+/// Every page in every language and on small screens. The buttons check in a debug build that their text fits.
+#[test]
+fn gate_everywhere() {
+    for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() {
+        for (w, h) in [(1280, 800), (800, 480)] {
+            let mut d = Desktop::new(w, h, Settings { lang: i, ..Default::default() });
+            d.save_settings = false;
+            d.start(Fake::with(&[]));
+            for (page, s) in ["\n", "\n", "Budi\n\nrahasia\nrahasia\n", ""].iter().enumerate() {
+                d.tick(); d.render();
+                shot(&d.frame, &format!("gate-{code}-{w}-{page}"));
+                keys(&mut d, s);
+            }
+            let mut d = Desktop::new(w, h, Settings { lang: i, dark: true, ..Default::default() });
+            d.start(Fake::with(&[("budi", "Budi Santoso"), ("sari", "Sari Dewi")]));
+            d.render();
+            shot(&d.frame, &format!("gate-{code}-{w}-login"));
+        }
+    }
+}
+
+/// The account page: which commands it runs, and what they get to read. Every form is painted in every language.
+#[test]
+fn managing_accounts() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("azzros-users-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    let store = accounts::Store { etc: dir.join("etc"), keep: None };
+    store.restore().unwrap();
+    store.add("budi", "Budi Santoso", "rahasia", true, true).unwrap();
+    store.add("sari", "Sari Dewi", "kopi-susu", false, false).unwrap();
+    for tool in ["sudo", "passwd"] {
+        let (f, log) = (dir.join("bin").join(tool), dir.join("log"));
+        std::fs::write(&f, format!("#!/bin/sh\nread p\nread n\necho \"{tool} $*|$p|$n\" >> {}\n[ \"$p\" = rahasia ] || {{ echo '{tool}: wrong password' >&2; exit 1; }}\n", log.display())).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::thread::scope(|t| for (i, (code, _)) in desktop::lang::LANGS.iter().enumerate() {
+        let dir = &dir;
+        t.spawn(move || {
+            desktop::apps::users::pretend(dir.join("etc"), dir.join("bin"), 1000);
+            let mut d = Desktop::new(1280, 800, Settings { lang: i, dark: i % 2 == 1, ..Default::default() });
+            d.save_settings = false;
+            d.open(AppKind::Settings, None);
+            let (x, y) = d.front_origin().unwrap();
+            let at = |d: &mut Desktop, px: i32, py: i32| click(d, x + 204 + px, y + 38 + py);
+            click(&mut d, x + 60, y + 38 + 24 + 6 * 34);
+            settle(&mut d);
+            shot(&d.frame, &format!("users-{code}-list"));
+            at(&mut d, 20, 64 + 88 + 12 + 16); // new account
+            keys(&mut d, "Tono Wijaya\n\nabc\n");
+            settle(&mut d);
+            shot(&d.frame, &format!("users-{code}-add"));
+            d.key(Key::Esc);
+            at(&mut d, 20, 64 + 44 + 20); // Sari
+            for (n, dy) in [(0, 50), (1, 80)] { // administrator, automatic login; French needs a second row of buttons
+                at(&mut d, 8, 64 + 88 + 12 + dy + if code == &"fr" { 42 } else { 0 } + 8);
+                settle(&mut d);
+                shot(&d.frame, &format!("users-{code}-ask{n}"));
+                d.key(Key::Esc);
+            }
+            if i != 0 { return }
+            let answer = |d: &mut Desktop| { std::thread::sleep(Duration::from_millis(1100)); settle(d) };
+            at(&mut d, 20, 64 + 88 + 12 + 16);
+            keys(&mut d, "Tono Wijaya\n\nteh manis\nteh manis\nsalah\n");
+            answer(&mut d);
+            shot(&d.frame, "users-wrong");
+            keys(&mut d, "rahasia\n");
+            answer(&mut d);
+            at(&mut d, 8, 64 + 88 + 12 + 58);
+            keys(&mut d, "rahasia\n");
+            answer(&mut d);
+            assert_damage_is_complete(&mut d, "accounts");
+        });
+    });
+    assert_eq!(std::fs::read_to_string(dir.join("log")).unwrap().lines().collect::<Vec<_>>(), [
+        "sudo -S useradd -P -c Tono Wijaya tono|salah|teh manis", "sudo -S useradd -P -c Tono Wijaya tono|rahasia|teh manis", "sudo -S usermod -aG sudo sari|rahasia|"]);
+    std::fs::remove_dir_all(dir).unwrap();
 }

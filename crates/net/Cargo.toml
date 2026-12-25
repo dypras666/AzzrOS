@@ -1,0 +1,24 @@
+[package]
+name = "net"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+desktop = { path = "../desktop" }
+libc = "0.2"
+miniz_oxide = "0.9"
+aes = "0.9"
+des = "0.9"
+hmac = "0.13"
+md-5 = "0.11"
+md4 = "0.11"
+sha2 = "0.11"
+num-bigint = "0.4"
+ironrdp-blocking = "0.14"
+ironrdp-connector = "0.14"
+ironrdp-core = "0.3"
+ironrdp-graphics = "0.12"
+ironrdp-input = "0.10"
+ironrdp-pdu = "0.12"
+ironrdp-session = "0.15"
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }

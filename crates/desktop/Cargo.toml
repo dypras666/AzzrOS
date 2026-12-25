@@ -1,14 +1,16 @@
 [package]
 name = "desktop"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 
 [dependencies]
+accounts = { path = "../accounts" }
 deb = { path = "../deb" }
-miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 kit = { package = "azzros-kit", path = "../kit" }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 libc = "0.2"
 vte = "0.15"
 
 [dev-dependencies]
+mkdeb = { path = "../mkdeb" }
 png = "0.17"

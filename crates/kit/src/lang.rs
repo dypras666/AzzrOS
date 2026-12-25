@@ -8,6 +8,8 @@ pub fn set_lang(i: usize) { LANG.set(i.min(LANGS.len() - 1)) }
 pub fn lang() -> usize { LANG.get() }
 
 pub fn decimal() -> char { if matches!(lang(), 1 | 2) { '.' } else { ',' } }
+/// The mark between thousands.
+pub fn thousands() -> char { if decimal() == ',' { '.' } else { ',' } }
 pub fn time(h: u32, m: u32) -> String { format!("{h:02}{}{m:02}", if lang() == 0 { '.' } else { ':' }) }
 pub fn day(i: usize) -> &'static str {
     [["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["Ahd", "Isn", "Sel", "Rab", "Kha", "Jum", "Sab"],

@@ -3,13 +3,15 @@
 #![no_main]
 extern crate alloc;
 
-use alloc::{format, string::String, vec::Vec};
-use core::ffi::c_void;
+use alloc::{format, string::String, vec, vec::Vec};
+use bootstate::{Mark, Slot, Sum, LINE};
+use core::{ffi::c_void, time::Duration};
 use uefi::boot::{self, LoadImageSource};
 use uefi::boot::ScopedProtocol;
 use uefi::proto::device_path::{DevicePath, DeviceSubType, DeviceType};
 use uefi::proto::loaded_image::LoadedImage;
-use uefi::proto::media::file::{File, FileAttribute, FileMode};
+use uefi::proto::console::text::Key;
+use uefi::proto::media::file::{Directory, File, FileAttribute, FileMode, RegularFile};
 use uefi::proto::media::fs::SimpleFileSystem;
 use uefi::{cstr16, entry, guid, println, CStr16, CString16, Guid, Status};
 
@@ -76,63 +78,115 @@ fn data_volume() -> Option<ScopedProtocol<SimpleFileSystem>> {
 }
 
 const STATE: &CStr16 = cstr16!("\\boot\\state");
-/// Length of each of the two lines in the state file; see crates/os/src/kernel.rs.
-const LINE: usize = 128;
 
-fn crc32(d: &[u8]) -> u32 {
-    let mut t = [0u32; 256];
-    for (i, e) in t.iter_mut().enumerate() { *e = (0..8).fold(i as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb88320 } else { c >> 1 }) }
-    !d.iter().fold(!0, |c, b| c >> 8 ^ t[(c as u8 ^ b) as usize])
-}
+/// What to start besides the image's own files, which stand in for anything absent.
+struct Choice { kernel: Option<Vec<u8>>, drivers: Vec<u8>, system: Vec<u8>, how: &'static str }
+impl Choice { fn builtin() -> Self { Choice { kernel: None, drivers: vec![], system: vec![], how: "builtin" } } }
 
-/// The updated kernel and its drivers, if there is one that works or has not been tried yet.
-fn update(mut fs: ScopedProtocol<SimpleFileSystem>) -> Result<Option<(Vec<u8>, Vec<u8>)>, String> {
-    let mut root = fs.open_volume().map_err(|e| format!("data partition: {e}"))?;
-    let mut f = root.open(STATE, FileMode::ReadWrite, FileAttribute::empty()).map_err(|e| format!("state: {e}"))?.into_regular_file().ok_or("state is not a file")?;
-    let mut raw = [0u8; 2 * LINE];
-    if f.read(&mut raw).map_err(|e| format!("state: {e}"))? != raw.len() { return Err("state is damaged".into()) }
-    let text = core::str::from_utf8(&raw).map_err(|_| "state is damaged")?;
-    // Overwrites four letters in place; must have reached the disk before the kernel is started.
-    let mut mark = |m: &[u8; 4]| -> Result<(), String> { f.set_position(0).map_err(|e| format!("state: {e}"))?; f.write(m).map_err(|e| format!("state: {:?}", e.status()))?; f.flush().map_err(|e| format!("state: {e}")) };
-    let mut load = |line: &str| -> Result<(Vec<u8>, Vec<u8>), String> {
-        let w: Vec<&str> = line.split_whitespace().collect();
-        let [_, name, a, b, c, d] = w[..] else { return Err("state is damaged".into()) };
-        let mut get = |kind: &str, len: &str, sum: &str| -> Result<Vec<u8>, String> {
-            let (len, sum) = (len.parse::<usize>().ok().filter(|n| *n < 512 << 20).ok_or("state is damaged")?, u32::from_str_radix(sum, 16).map_err(|_| "state is damaged")?);
-            let p = CString16::try_from(format!("\\boot\\{kind}-{name}").as_str()).map_err(|_| "state is damaged")?;
-            let mut f = root.open(&p, FileMode::Read, FileAttribute::empty()).map_err(|e| format!("{p}: {e}"))?.into_regular_file().ok_or("not a file")?;
-            let mut v = alloc::vec![0u8; len];
-            let mut n = 0;
-            while n < len { match f.read(&mut v[n..]).map_err(|e| format!("{p}: {:?}", e.status()))? { 0 => break, k => n += k } }
-            if n == len && crc32(&v) == sum { Ok(v) } else { Err(format!("{p} is damaged")) }
-        };
-        let (k, d) = (get("kernel", a, b)?, get("drivers", c, d)?);
-        println!("kernel {name}");
-        Ok((unpack(&k)?, d))
-    };
-    let (first, second) = text.split_at(LINE);
-    match &first[..4] {
-        "good" => match load(first) { Ok(k) => return Ok(Some(k)), Err(e) => { println!("{e}"); mark(b"bad ")? } },
-        "new " => match load(first) { Ok(k) => { mark(b"try ")?; return Ok(Some(k)) } Err(e) => { println!("{e}"); mark(b"bad ")? } },
-        // Started last time, and never reported back.
-        "try " => { println!("The new kernel did not work; using the previous one."); mark(b"bad ")? }
-        _ => {}
+/// Updates on the data partition, and the file that says which of them to use.
+struct Updates { root: Directory, file: RegularFile, slots: [Option<Slot>; 2] }
+
+impl Updates {
+    fn open(fs: &mut SimpleFileSystem) -> Result<Self, String> {
+        let mut root = fs.open_volume().map_err(|e| format!("data partition: {e}"))?;
+        let mut file = root.open(STATE, FileMode::ReadWrite, FileAttribute::empty()).map_err(|e| format!("state: {e}"))?.into_regular_file().ok_or("state is not a file")?;
+        let mut raw = [0u8; 2 * LINE];
+        let n = file.read(&mut raw).map_err(|e| format!("state: {e}"))?;
+        Ok(Updates { root, file, slots: Slot::both(&raw[..n]) })
     }
-    if second.starts_with("good") { load(second).map(Some) } else { Ok(None) }
+    /// Overwrites four letters in place. Has to be on the disk before the kernel is started.
+    fn mark(&mut self, i: usize, m: Mark) -> Result<(), String> {
+        self.file.set_position((i * LINE) as u64).map_err(|e| format!("state: {e}"))?;
+        self.file.write(m.text().as_bytes()).map_err(|e| format!("state: {:?}", e.status()))?;
+        self.file.flush().map_err(|e| format!("state: {e}"))
+    }
+    fn get(&mut self, name: &str, want: Sum) -> Result<Vec<u8>, String> {
+        if want.len > 512 << 20 { return Err(format!("{name}: size is not believable")) }
+        let p = CString16::try_from(format!("\\boot\\{name}").as_str()).map_err(|_| "unusual file name")?;
+        let mut f = self.root.open(&p, FileMode::Read, FileAttribute::empty()).map_err(|e| format!("{name}: {e}"))?.into_regular_file().ok_or("not a file")?;
+        let mut v = vec![0u8; want.len];
+        let mut n = 0;
+        while n < v.len() { match f.read(&mut v[n..]).map_err(|e| format!("{name}: {:?}", e.status()))? { 0 => break, k => n += k } }
+        if n == want.len && Sum::of(&v) == want { Ok(v) } else { Err(format!("{name} is damaged")) }
+    }
+    /// `image`: when the image itself was built. A system update older than that has been overtaken by it.
+    fn load(&mut self, i: usize, image: u64, how: &'static str) -> Result<Choice, String> {
+        let s = self.slots[i].clone().ok_or("nothing there")?;
+        let mut c = Choice { how, ..Choice::builtin() };
+        if let Some(k) = &s.kernel {
+            let [a, b] = k.files();
+            c.kernel = Some(unpack(&self.get(&a, k.kernel)?)?);
+            c.drivers = self.get(&b, k.drivers)?;
+        }
+        if let Some(y) = s.system.as_ref().filter(|y| y.build > image) { c.system = self.get(&y.file(), y.sum)? }
+        Ok(c)
+    }
+    /// The newest one that works or has not been tried, then the one before it, then the image.
+    fn choose(&mut self, image: u64) -> Choice {
+        let mark = self.slots[0].as_ref().map(|s| s.mark);
+        let first = match mark {
+            Some(Mark::Good) => Some(self.load(0, image, "updated")),
+            // Without the mark a failure would go unnoticed, so then it is not started at all.
+            Some(Mark::New) => Some(self.load(0, image, "trial").and_then(|c| self.mark(0, Mark::Try).map(|_| c))),
+            Some(Mark::Try) => Some(Err("The update did not work; going back to the previous version.".into())),
+            _ => None,
+        };
+        match first {
+            Some(Ok(c)) => return c,
+            Some(Err(e)) => { println!("{e}"); if let Err(e) = self.mark(0, Mark::Bad) { println!("{e}") } }
+            None => {}
+        }
+        self.previous(image)
+    }
+    fn previous(&mut self, image: u64) -> Choice {
+        if self.slots[1].as_ref().is_none_or(|s| s.mark != Mark::Good) { return Choice::builtin() }
+        self.load(1, image, "previous").unwrap_or_else(|e| { println!("{e}"); Choice::builtin() })
+    }
+    /// A key pressed while starting brings this up, for an update that starts but cannot be used.
+    fn ask(&self) -> u8 {
+        let name = |i: usize| self.slots[i].as_ref().map_or("none".into(), |s| format!("{}, kernel {}{}", s.system.as_ref().map_or("built-in system".into(), |y| format!("system {}", y.version)),
+            s.kernel.as_ref().map_or("built in", |k| &k.release), if s.mark == Mark::Bad { " (failed)" } else { "" }));
+        println!("\n  1  Installed: {}\n  2  Previous:  {}\n  3  Built into the image\n\nPress a number. Starting normally in 30 seconds.", name(0), name(1));
+        for _ in 0..600 {
+            if let Some(k @ '1'..='3') = key() { return k as u8 - b'0' }
+            boot::stall(Duration::from_millis(50));
+        }
+        1
+    }
 }
 
-fn start() -> Result<(), String> {
+fn key() -> Option<char> { match uefi::system::with_stdin(|i| i.read_key()) { Ok(Some(Key::Printable(c))) => Some(c.into()), Ok(Some(Key::Special(_))) => Some('\0'), _ => None } }
+
+/// Half a second to press something. Only computers with an update installed spend it: others have nothing to choose.
+fn pressed() -> bool {
+    println!("Press a key to choose another version");
+    (0..25).any(|_| { let k = key().is_some(); if !k { boot::stall(Duration::from_millis(20)) } k })
+}
+
+fn choose(image: u64) -> Choice {
+    let Some(mut fs) = data_volume() else { return Choice::builtin() };
+    let mut u = match Updates::open(&mut fs) { Ok(u) => u, Err(e) => { println!("Updates are not used: {e}"); return Choice::builtin() } };
+    if u.slots == [None, None] { return Choice::builtin() }
+    match if pressed() { u.ask() } else { 1 } { 2 => u.previous(image), 3 => Choice::builtin(), _ => u.choose(image) }
+}
+
+/// Never start this one again by itself.
+fn reject(how: &str) {
+    let i = match how { "updated" | "trial" => 0, "previous" => 1, _ => return };
+    if let Some(mut fs) = data_volume() { if let Err(e) = Updates::open(&mut fs).and_then(|mut u| u.mark(i, Mark::Bad)) { println!("{e}") } }
+}
+
+/// Only returns when the kernel was not started.
+fn launch(c: Choice, image: u64) -> Result<(), String> {
     let mut initrd = read(cstr16!("\\amr\\initrd.zst"))?;
-    let mut updated = None;
-    if let Some(d) = data_volume() { match update(d) { Ok(u) => updated = u, Err(e) => println!("Updated kernel not used: {e}") } }
-    let kernel = match updated {
-        // Its drivers follow our own archive, whose files they replace.
-        Some((kernel, drivers)) => { while initrd.len() % 4 != 0 { initrd.push(0) } initrd.extend(drivers); kernel }
-        None => unpack(&read(cstr16!("\\amr\\kernel.zst"))?)?,
-    };
+    // The kernel unpacks these in order, and files in a later one replace those before.
+    for part in [&c.drivers, &c.system] { while initrd.len() % 4 != 0 { initrd.push(0) } initrd.extend(part) }
     let initrd = initrd.leak();
+    let kernel = match c.kernel { Some(k) => k, None => unpack(&read(cstr16!("\\amr\\kernel.zst"))?)? };
     let options = String::from_utf8(read(cstr16!("\\amr\\cmdline.txt"))?).map_err(|_| "cmdline.txt is not text")?;
-    let options = CString16::try_from(options.trim()).map_err(|_| "cmdline.txt has unusual characters")?;
+    // While an update is on trial a fault in the kernel has to end in a restart, which goes back to the previous one.
+    let options = format!("{} amr.image={image} amr.boot={}{}", options.trim(), c.how, if c.how == "trial" { " panic=10 oops=panic" } else { "" });
+    let options = CString16::try_from(options.as_str()).map_err(|_| "cmdline.txt has unusual characters")?;
 
     let image = boot::load_image(boot::image_handle(), LoadImageSource::FromBuffer { buffer: &kernel, file_path: None }).map_err(|e| format!("kernel not accepted: {e}"))?;
     drop(kernel);
@@ -150,13 +204,29 @@ fn start() -> Result<(), String> {
     boot::start_image(image).map_err(|e| format!("kernel came back: {e}"))
 }
 
+fn start() -> Result<(), String> {
+    let image = read(cstr16!("\\amr\\build.txt")).ok().and_then(|b| core::str::from_utf8(&b).ok()?.trim().parse().ok()).unwrap_or(0);
+    let c = choose(image);
+    let how = c.how;
+    if how != "builtin" { println!("Starting the {} version", if how == "trial" { "new" } else { how }) }
+    let r = launch(c, image);
+    if r.is_err() && how != "builtin" {
+        // Start over from a clean state: firmware may keep parts of what was handed to the kernel.
+        reject(how);
+        if let Err(e) = &r { println!("{e}") }
+        boot::stall(Duration::from_secs(3));
+        uefi::runtime::reset(uefi::runtime::ResetType::COLD, Status::ABORTED, None);
+    }
+    r
+}
+
 #[entry]
 fn main() -> Status {
     if uefi::helpers::init().is_err() { return Status::ABORTED }
     println!("amrbianos");
     if let Err(e) = start() {
         println!("Cannot start: {e}");
-        boot::stall(core::time::Duration::from_secs(15));
+        boot::stall(Duration::from_secs(15));
     }
     Status::LOAD_ERROR
 }

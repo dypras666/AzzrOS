@@ -182,13 +182,14 @@ impl Shell {
     fn read_line(&self, dir: &str) -> Option<String> {
         let raw = Raw::enter();
         let mark = if self.status == 0 { "32" } else { "31" };
+        let sign = if unsafe { libc::geteuid() } == 0 { '#' } else { '$' };
         let (mut l, mut at): (Vec<char>, usize) = (vec![], 0);
         let mut h = self.history.len();
         let mut draft = vec![];
         let mut input = Keys { buf: vec![] };
         loop {
             let text: String = l.iter().collect();
-            print!("\r\x1b[1;34m{dir}\x1b[0m \x1b[{mark}m$\x1b[0m {text}\x1b[K");
+            print!("\r\x1b[1;34m{dir}\x1b[0m \x1b[{mark}m{sign}\x1b[0m {text}\x1b[K");
             if at < l.len() { print!("\x1b[{}D", l.len() - at) }
             let _ = io::stdout().flush();
             match input.next(raw.is_some())? {

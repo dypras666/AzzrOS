@@ -1,231 +1,191 @@
-//! A window whose contents are drawn by another process. What is said between the two is in `kit::proto`.
-use crate::{app::*, gfx::*, lang, programs::Program};
-use kit::proto::*;
-use std::cell::RefCell;
-use std::collections::{HashSet, VecDeque};
-use std::fs::File;
+//! A window onto the screen of another computer. A program of its own does the talking; see `wire`.
+use crate::{app::*, gfx::*, known, wire::*};
+use std::collections::HashSet;
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::{net::UnixStream, process::CommandExt};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+const MOST_PIXELS: i64 = 32 << 20;
+const DELETE: [u16; 3] = [29, 56, 111]; // Ctrl, Alt, Delete
+
 pub struct Remote {
-    name: String, child: Option<Child>, sock: UnixStream, file: File,
-    /// The last picture received, for a window of its size.
-    canvas: Canvas,
-    size: (i32, i32), inbox: Inbox, out: VecDeque<u8>, title: Option<String>, menus: Vec<Menu>, unsaved: bool,
-    /// A picture is waiting for its turn on the screen.
-    pending: bool,
-    /// Asked to close, and not heard from since.
-    asked: Option<Instant>,
-    look: Option<(bool, Color, i32, usize)>, utc_offset: i32, clipboard: String, gone: bool,
-}
-
-/// Menu names have to live as long as the desktop, but there are only so many different ones.
-fn intern(s: String) -> &'static str {
-    thread_local!(static NAMES: RefCell<HashSet<&'static str>> = RefCell::default());
-    NAMES.with_borrow_mut(|n| match n.get(s.as_str()) { Some(s) => s, None if n.len() > 5000 => "…", None => { let s: &'static str = s.leak(); n.insert(s); s } })
-}
-
-/// A file in memory that has no name.
-fn nameless() -> std::io::Result<File> {
-    #[cfg(target_os = "linux")] {
-        use std::os::fd::FromRawFd;
-        let fd = unsafe { libc::memfd_create(c"window".as_ptr(), libc::MFD_CLOEXEC) };
-        if fd < 0 { return Err(std::io::Error::last_os_error()) }
-        Ok(unsafe { File::from_raw_fd(fd) })
-    }
-    #[cfg(not(target_os = "linux"))] {
-        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let p = std::env::temp_dir().join(format!("azzros-window-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        let f = File::options().read(true).write(true).create_new(true).open(&p)?;
-        std::fs::remove_file(p)?;
-        Ok(f)
-    }
+    start: Start, link: Option<UnixStream>, begun: bool, input: Vec<u8>, output: Vec<u8>,
+    /// Where the pointer went while the other side was busy; only the last place matters.
+    moved: Option<Ask>,
+    at: (u16, u16), buttons: u8, held: HashSet<u16>, screen: Option<Canvas>, failed: Option<(Reason, String)>, w: i32, h: i32,
 }
 
 impl Remote {
-    pub fn start(p: &Program, name: &str, file: Option<&Path>) -> std::io::Result<Self> {
-        let (sock, theirs) = UnixStream::pair()?;
-        sock.set_nonblocking(true)?;
-        let pixels = nameless()?;
-        let fds = [theirs.as_raw_fd(), pixels.as_raw_fd()];
-        let argv = p.command(file);
-        let mut c = Command::new(&argv[0]);
-        c.args(&argv[1..]).env(ENV, format!("{},{}", fds[0], fds[1])).stdin(std::process::Stdio::null());
-        if home().is_dir() { c.current_dir(home()); }
-        // These two, and nothing else, are passed on.
-        unsafe { c.pre_exec(move || { for fd in fds { if libc::fcntl(fd, libc::F_SETFD, 0) < 0 { return Err(std::io::Error::last_os_error()) } } Ok(()) }) };
-        let child = c.spawn()?;
-        let mut r = Remote { name: name.into(), child: Some(child), sock, file: pixels, canvas: Canvas::new(1, 1), size: (0, 0), inbox: Inbox::default(), out: VecDeque::new(), title: None, menus: vec![], unsaved: false,
-            pending: false, asked: None, look: None, utc_offset: 0, clipboard: String::new(), gone: false };
-        r.send(ToProgram::Hello { version: VERSION });
-        Ok(r)
+    pub fn new(start: Start) -> Self {
+        Remote { start, link: None, begun: false, input: vec![], output: vec![], moved: None, at: (0, 0), buttons: 0, held: HashSet::new(), screen: None, failed: None, w: 0, h: 0 }
     }
-
-    /// Never waits for the program: what it does not take in yet stays in line.
-    fn send(&mut self, m: ToProgram) {
-        // One that has stopped listening gets no more of what is only of passing interest.
-        if self.out.len() > 1 << 16 && matches!(m, ToProgram::Event(Event::Move { .. }) | ToProgram::Tick) { return }
-        self.out.extend(m.write());
+    /// For tests: talk to whoever has the other end.
+    pub fn with_link(start: Start, link: UnixStream) -> Self {
+        let mut r = Self::new(start);
+        r.begin(link);
+        r
+    }
+    fn begin(&mut self, link: UnixStream) {
+        let _ = link.set_nonblocking(true);
+        self.link = Some(link);
+        self.begun = true;
+        self.failed = None;
+        self.input.clear();
+        self.output = Ask::Start(self.start.clone()).encode();
+        (self.moved, self.buttons) = (None, 0);
+        self.held.clear();
+        self.flush();
+    }
+    fn connect(&mut self) {
+        // Windows takes the size asked for. Below this its own dialogs no longer fit.
+        (self.start.w, self.start.h) = ((self.w.clamp(800, 8192) & !1) as u16, self.h.clamp(600, 8192) as u16);
+        self.start.known_hosts = known::file();
+        self.screen = None;
+        let run = || {
+            let (ours, theirs) = UnixStream::pair()?;
+            let mut p = Command::new(std::env::var_os("AMR_REMOTE").unwrap_or_else(|| "/bin/remote".into())).stdin(OwnedFd::from(theirs)).stdout(Stdio::null()).spawn()?;
+            std::thread::spawn(move || p.wait());
+            Ok::<_, std::io::Error>(ours)
+        };
+        match run() { Ok(l) => self.begin(l), Err(e) => { self.begun = true; self.link = None; self.failed = Some((Reason::Other, e.to_string())) } }
+    }
+    fn alive(&self) -> bool { self.link.is_some() && self.failed.is_none() }
+    fn ask(&mut self, a: Ask) {
+        if !self.alive() || self.screen.is_none() { return }
+        if matches!(a, Ask::Pointer { .. }) && !self.output.is_empty() && self.moved.as_ref().is_none_or(|m| matches!((m, &a), (Ask::Pointer { buttons: x, .. }, Ask::Pointer { buttons: y, .. }) if x == y)) { self.moved = Some(a) }
+        else {
+            if let Some(m) = self.moved.take() { self.output.extend(m.encode()) }
+            self.output.extend(a.encode());
+        }
         self.flush();
     }
     fn flush(&mut self) {
-        while !self.out.is_empty() {
-            match self.sock.write(self.out.as_slices().0) {
-                Ok(n) if n > 0 => { self.out.drain(..n); }
+        let Some(l) = &mut self.link else { return };
+        loop {
+            if self.output.is_empty() { match self.moved.take() { Some(m) => self.output = m.encode(), None => return } }
+            match l.write(&self.output) {
+                Ok(n) if n > 0 => { self.output.drain(..n); }
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                Err(e) if e.kind() == ErrorKind::WouldBlock => return,
-                _ => return self.out.clear(), // it is gone; reading will find that out
+                // If it is full, there will be another chance. If it is broken, reading says so.
+                _ => return,
             }
         }
     }
-
-    fn send_look(&mut self) {
-        let t = theme();
-        let look = (t.dark, t.accent, self.utc_offset, lang::lang());
-        if self.look != Some(look) {
-            self.look = Some(look);
-            self.send(ToProgram::Look { dark: look.0, accent: look.1, utc_offset: look.2, lang: lang::LANGS[look.3].0.into() });
-        }
-    }
-    /// The program has to know about these before it gets to see what happens next.
-    fn sync(&mut self, cx: &mut Cx) {
-        self.utc_offset = cx.settings.utc_offset;
-        self.send_look();
-        if *cx.clipboard != self.clipboard && cx.clipboard.len() < MAX - 8 {
-            self.clipboard.clone_from(cx.clipboard);
-            self.send(ToProgram::Clipboard(self.clipboard.clone()));
-        }
-    }
-
-    /// Copy what changed out of the shared file. It is read rather than mapped: a program that
-    /// cuts the file short then only spoils its own picture.
-    fn fetch(&mut self, r: Rect) -> bool {
-        let r = r.intersect(&self.canvas.bounds());
-        if r.is_empty() { return false }
-        let w = self.canvas.w;
-        let rows: Vec<(usize, usize)> = if r.w == w { vec![((r.y * w) as usize, (r.h * w) as usize)] } else { (r.y..r.bottom()).map(|y| ((y * w + r.x) as usize, r.w as usize)).collect() };
-        for (at, n) in rows {
-            let px = &mut self.canvas.px[at..at + n];
-            let mut done = 0;
-            while done < n * 4 {
-                let got = unsafe { libc::pread(self.file.as_raw_fd(), px.as_mut_ptr().cast::<u8>().add(done).cast(), n * 4 - done, (at * 4 + done) as _) };
-                if got <= 0 { break }
-                done += got as usize;
-            }
-            for p in px { *p |= 0xff00_0000 }
-        }
-        true
-    }
-
-    fn receive(&mut self, m: FromProgram, cx: &mut Cx) -> bool {
-        self.asked = None;
-        match m {
-            FromProgram::Frame { w, h, x, y, dw, dh } => {
-                if (w, h) != self.size { return false }
-                let new = (self.canvas.w, self.canvas.h) != (w, h);
-                if new { self.canvas = Canvas::new(w, h) }
-                self.fetch(if new { rect(0, 0, w, h) } else { rect(x, y, dw.min(w), dh.min(h)) });
-                self.pending = true;
+    fn receive(&mut self) -> bool {
+        let mut changed = false;
+        let until = Instant::now() + Duration::from_millis(12);
+        let mut b = vec![0; 256 << 10];
+        while let Some(l) = &mut self.link {
+            let ended = match l.read(&mut b) {
+                Ok(n) if n > 0 => { self.input.extend_from_slice(&b[..n]); false }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                _ => true,
+            };
+            let mut at = 0;
+            let broken = loop { match Tell::next(&self.input, &mut at) { Ok(Some(t)) => { self.told(t); changed = true } Ok(None) => break false, Err(()) => break true } };
+            self.input.drain(..at);
+            if ended || broken {
+                self.link = None;
+                if self.failed.is_none() { self.failed = Some((Reason::Ended, String::new())) }
                 return true;
             }
-            FromProgram::Title(s) => { self.title = Some(s.chars().take(300).collect()); return true }
-            FromProgram::Menus(m) => {
-                self.menus = m.into_iter().take(12).map(|(n, mut i)| { i.truncate(60); i.retain(|i| i.cmd < 1000); (intern(n), i) }).collect();
-                cx.actions.push(Action::MenusChanged);
-            }
-            FromProgram::Size { w, h } => cx.actions.push(Action::Size(w, h)),
-            FromProgram::Toast(s) => cx.toast(s),
-            FromProgram::Clipboard(s) => { self.clipboard.clone_from(&s); *cx.clipboard = s }
-            FromProgram::Open(p) => { let p = PathBuf::from(p); cx.actions.push(Action::Open(crate::programs::opener(&p), Some(p))) }
-            FromProgram::Close => { self.gone = true; cx.close() }
-            FromProgram::Unsaved(b) => self.unsaved = b,
+            if Instant::now() > until { break }
         }
-        false
+        changed
     }
-
-    /// The program ended, or cannot be understood: the window goes, and if it crashed the user is told.
-    fn lost(&mut self, cx: &mut Cx) {
-        if self.gone { return }
-        self.gone = true;
-        let mut fine = true;
-        if let Some(c) = &mut self.child {
-            // The socket closes a moment before the process is quite gone.
-            for _ in 0..20 { match c.try_wait() { Ok(Some(s)) => { fine = s.success(); break } _ => std::thread::sleep(Duration::from_millis(5)) } }
+    fn told(&mut self, t: Tell) {
+        match t {
+            Tell::Size(w, h) => { let (w, h) = (w as i32, h as i32); self.screen = (w > 0 && h > 0 && w as i64 * h as i64 <= MOST_PIXELS).then(|| Canvas::new(w, h)) }
+            Tell::Pixels { x, y, w, h, px } => {
+                let (x, y, w, h) = (x as usize, y as usize, w as usize, h as usize);
+                let Some(s) = &mut self.screen else { return };
+                let sw = s.w as usize;
+                if w == 0 || x + w > sw || y + h > s.h as usize { return }
+                for (i, row) in px.chunks_exact(w).enumerate() { let to = (y + i) * sw + x; s.px[to..to + w].copy_from_slice(row) }
+            }
+            Tell::Failed(r, s) => self.failed = Some((r, s)),
         }
-        if !fine { cx.toast(trf("{} berhenti tiba-tiba.", &self.name)) }
-        cx.close();
+    }
+    fn size(&self) -> (i32, i32) { self.screen.as_ref().map_or((1, 1), |s| (s.w, s.h)) }
+    /// Where the picture is: whole, in the middle, and never larger than it is.
+    fn view(&self) -> Rect {
+        let (sw, sh) = self.size();
+        let (w, h) = if sw <= self.w && sh <= self.h { (sw, sh) } else if self.w as i64 * sh as i64 <= self.h as i64 * sw as i64 { (self.w, (self.w as i64 * sh as i64 / sw as i64) as i32) } else { ((self.h as i64 * sw as i64 / sh as i64) as i32, self.h) };
+        rect((self.w - w) / 2, (self.h - h) / 2, w.max(1), h.max(1))
+    }
+    fn point(&mut self, x: i32, y: i32) {
+        let (v, (sw, sh)) = (self.view(), self.size());
+        let to = |p: i32, len: i32, size: i32| (p.clamp(0, len - 1) as i64 * size as i64 / len as i64) as u16;
+        self.at = (to(x - v.x, v.w, sw), to(y - v.y, v.h, sh));
+        self.ask(Ask::Pointer { x: self.at.0, y: self.at.1, buttons: self.buttons });
+    }
+    fn message(&self) -> String {
+        match &self.failed {
+            None => trf("Menghubungi {}…", &self.start.host),
+            Some((Reason::Unreachable, _)) => trf("{} tidak bisa dihubungi. Pastikan menyala dan izin akses jarak jauhnya aktif.", &self.start.host),
+            Some((Reason::Login, _)) => tr("Nama pengguna atau kata sandi ditolak.").into(),
+            Some((Reason::Unsupported, _)) => trf("{} meminta cara masuk yang belum didukung.", &self.start.host),
+            Some((Reason::NewIdentity, _)) => trf("Identitas {} berbeda dari sebelumnya. Lanjutkan hanya bila Anda tahu sebabnya.", &self.start.host),
+            Some((Reason::Ended, _)) => tr("Sambungan terputus.").into(),
+            Some((Reason::Other, s)) => trf("Gagal: {}", s),
+        }
+    }
+    fn again(&self) -> (Rect, &'static str) {
+        let s = if matches!(self.failed, Some((Reason::NewIdentity, _))) { tr("Percayai dan Sambungkan") } else { tr("Coba Lagi") };
+        let w = text_width(Face::Ui, 13.0, s) + 32;
+        (rect((self.w - w) / 2, self.h / 2 + 34, w, 34), s)
+    }
+    fn retry(&mut self) {
+        if matches!(self.failed, Some((Reason::NewIdentity, _))) { let _ = known::forget(&known::file(), &self.start.host); }
+        self.connect();
     }
 }
 
 impl App for Remote {
-    fn title(&self) -> String { self.title.clone().unwrap_or_else(|| self.name.clone()) }
-    fn draw(&mut self, c: &mut Canvas) {
-        self.send_look();
-        c.blit_rounded(&self.canvas, 0, 0, 0);
-        if std::mem::take(&mut self.pending) { self.send(ToProgram::Shown) }
-    }
-    fn event(&mut self, e: Event, cx: &mut Cx) -> bool { self.sync(cx); self.send(ToProgram::Event(e)); false }
-    fn menus(&self) -> Vec<Menu> { self.menus.clone() }
-    fn command(&mut self, cmd: u32, cx: &mut Cx) -> bool { self.sync(cx); self.send(ToProgram::Command(cmd)); false }
-    fn resized(&mut self, w: i32, h: i32) {
-        let (w, h) = (w.max(1), h.max(1));
-        if (w, h) == self.size { return }
-        // Only ever longer: the program may still be drawing at the old size.
-        let need = w as u64 * h as u64 * 4;
-        if self.file.metadata().map_or(0, |m| m.len()) < need && self.file.set_len(need).is_err() { return }
-        self.size = (w, h);
-        self.pending = false;
-        self.send_look();
-        self.send(ToProgram::Resize { w, h });
-    }
-    fn tick(&mut self) -> bool { self.send(ToProgram::Tick); false }
-    fn fd(&self) -> Option<i32> { (!self.gone).then(|| self.sock.as_raw_fd()) }
-    fn idle(&mut self, _: &mut Cx) -> bool { self.flush(); false }
-    fn busy(&self) -> bool { !self.out.is_empty() && !self.gone && self.asked.is_none() }
-    fn readable(&mut self, cx: &mut Cx) -> bool {
-        let (mut stale, mut b) = (false, [0; 16384]);
-        self.flush();
-        // A program that never stops talking must not keep the desktop from its other work.
-        for _ in 0..64 {
-            match self.sock.read(&mut b) {
-                Ok(0) => { self.lost(cx); return stale }
-                Ok(n) => self.inbox.push(&b[..n]),
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-                Err(_) => { self.lost(cx); return stale }
-            }
-            loop {
-                match self.inbox.next() {
-                    Ok(Some(m)) => { stale |= self.receive(m, cx); if self.gone { return stale } }
-                    Ok(None) => break,
-                    Err(()) => { self.lost(cx); return stale }
-                }
-            }
+    fn title(&self) -> String { self.start.host.clone() }
+    fn menus(&self) -> Vec<Menu> { vec![(tr("Sambungan"), vec![item(tr("Kirim Ctrl+Alt+Del"), None, 1), item(tr("Sambungkan Ulang"), None, 2)])] }
+    fn command(&mut self, cmd: u32, _cx: &mut Cx) -> bool {
+        match cmd {
+            1 => for down in [true, false] { for code in DELETE { self.ask(Ask::Key { code, down }) } },
+            _ => self.connect(),
         }
-        stale
+        true
     }
-    fn may_close(&mut self) -> bool {
-        if !self.unsaved || self.gone { return true }
-        // Asked before, and not a word since: it hangs, so the user gets their way.
-        if self.asked.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) { return true }
-        if self.asked.is_none() { self.send(ToProgram::CloseRequest); self.asked = Some(Instant::now()) }
+    fn draw(&mut self, c: &mut Canvas) {
+        let t = theme();
+        if let (Some(s), None) = (&self.screen, &self.failed) {
+            c.fill(c.bounds(), 0xff16171a);
+            let v = self.view();
+            return if (v.w, v.h) == (s.w, s.h) { c.blit_rounded(s, v.x, v.y, 0) } else { c.blit_scaled(s, v, 256) };
+        }
+        let (a, b) = two_lines(Face::Ui, 14.0, &self.message(), (c.w - 60).min(460));
+        for (i, s) in [a, b].iter().enumerate() { c.text_center(rect(20, c.h / 2 - 44 + i as i32 * 24, c.w - 40, 24), Face::Ui, 14.0, if self.failed.is_some() { t.text } else { t.dim }, s) }
+        if self.failed.is_some() { let (r, s) = self.again(); button(c, r, s, true) }
+    }
+    fn event(&mut self, e: Event, _cx: &mut Cx) -> bool {
+        if self.failed.is_some() {
+            return match e { Event::Down { x, y, .. } if self.again().0.contains(x, y) => { self.retry(); true } Event::Key { key: Key::Enter, .. } if !matches!(self.failed, Some((Reason::NewIdentity, _))) => { self.retry(); true } _ => false };
+        }
+        match e {
+            Event::Down { x, y, right, .. } => { self.buttons |= if right { 4 } else { 1 }; self.point(x, y) }
+            Event::Up { x, y } => { self.buttons = 0; self.point(x, y) }
+            Event::Move { x, y, .. } => self.point(x, y),
+            Event::Wheel { dy, .. } => self.ask(Ask::Wheel(dy.clamp(-10, 10) as i8)),
+            _ => {}
+        }
         false
     }
-}
-
-impl Drop for Remote {
-    fn drop(&mut self) {
-        let _ = self.sock.shutdown(std::net::Shutdown::Both);
-        // It ends by itself now; one that does not is made to.
-        let Some(mut c) = self.child.take() else { return };
-        let _ = std::thread::Builder::new().spawn(move || {
-            for _ in 0..50 { if !matches!(c.try_wait(), Ok(None)) { return } std::thread::sleep(Duration::from_millis(100)) }
-            let _ = c.kill();
-            let _ = c.wait();
-        });
+    fn raw_key(&mut self, code: u16, down: bool) -> bool {
+        if !self.alive() || self.screen.is_none() { return false }
+        if down { self.held.insert(code); } else if !self.held.remove(&code) { return false }
+        self.ask(Ask::Key { code, down });
+        true
     }
+    fn resized(&mut self, w: i32, h: i32) { (self.w, self.h) = (w, h); if !self.begun { self.connect() } }
+    fn tick(&mut self) -> bool { self.flush(); false }
+    fn fd(&self) -> Option<i32> { self.link.as_ref().map(|l| l.as_raw_fd()) }
+    fn readable(&mut self, _cx: &mut Cx) -> bool { let r = self.receive(); self.flush(); r }
 }

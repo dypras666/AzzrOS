@@ -1,0 +1,10 @@
+[package]
+name = "mkrepo"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+kpkg = { path = "../kpkg" }
+lzma-rust2 = { version = "0.15", default-features = false, features = ["std", "encoder", "xz"] }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+bootstate = { path = "../bootstate" }

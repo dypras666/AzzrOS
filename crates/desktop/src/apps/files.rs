@@ -1,15 +1,18 @@
-use crate::{app::*, gfx::*, icons};
+use crate::{app::*, gfx::*, icons, job::*, sharing::FOLDER};
 use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 struct Entry { name: String, dir: bool, size: u64, mtime: i64 }
-enum Ask { Rename { from: String, text: String }, NewFolder(String), EmptyTrash }
+enum Ask { Rename { from: String, text: String }, NewFolder(String), EmptyTrash, Remove(PathBuf) }
+type Loaded = Result<Vec<Entry>, String>;
 
 pub struct Files {
     dir: PathBuf, back: Vec<PathBuf>, list: Vec<Entry>, sel: Option<usize>, scroll: i32, grid: bool, hidden: bool, ask: Option<Ask>,
-    error: Option<String>, job: Option<std::thread::JoinHandle<io::Result<()>>>, stamp: Option<std::time::SystemTime>, w: i32, h: i32, places: Vec<(&'static str, PathBuf)>,
+    error: Option<String>, stamp: Option<std::time::SystemTime>, w: i32, h: i32, places: Vec<(String, PathBuf)>,
+    /// Work that is going on, and what to say if it fails.
+    job: Option<(&'static str, Job<io::Result<()>>)>, loading: Option<Job<Loaded>>,
 }
 
 const SIDE: i32 = 168;
@@ -18,7 +21,48 @@ const ROW: i32 = 28;
 const CW: i32 = 112;
 const CH: i32 = 104;
 
-thread_local!(static COPIED: RefCell<Option<PathBuf>> = const { RefCell::new(None) });
+/// What was copied or cut, for every window. `cut` means that pasting moves it.
+#[derive(Clone)]
+struct Picked { path: PathBuf, cut: bool }
+thread_local!(static PICKED: RefCell<Option<Picked>> = const { RefCell::new(None) });
+thread_local!(static MOUNTS: RefCell<(PathBuf, PathBuf)> = RefCell::new(("/proc/mounts".into(), "/net".into())));
+/// For tests: another list of what is mounted, and another place for network folders.
+pub fn pretend(mounts: PathBuf, net: PathBuf) { MOUNTS.set((mounts, net)) }
+
+/// On another computer. It may answer late or never, so nothing here may wait for it.
+fn is_remote(p: &Path) -> bool { MOUNTS.with_borrow(|m| p.starts_with(&m.1)) }
+/// Network folders of this user.
+fn mounted() -> Vec<PathBuf> {
+    let mine = MOUNTS.with_borrow(|m| m.1.join(std::env::var("USER").unwrap_or_default()));
+    let text = MOUNTS.with_borrow(|m| fs::read_to_string(&m.0)).unwrap_or_default();
+    text.lines().filter_map(|l| l.split(' ').nth(1)).map(|p| PathBuf::from(p.replace("\\040", " "))).filter(|p| p.starts_with(&mine)).collect()
+}
+fn places() -> Vec<(String, PathBuf)> {
+    let h = home();
+    let mut v = vec![(tr("Beranda").into(), h.clone()), (tr("Dokumen").into(), h.join("Dokumen")), (tr("Unduhan").into(), h.join("Unduhan"))];
+    if h.join(FOLDER).is_dir() { v.push((tr("Publik").to_string(), h.join(FOLDER))) }
+    v.extend([(tr("Tong Sampah").into(), trash()), (tr("Sistem").into(), "/".into())]);
+    for p in mounted() {
+        let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        // Two folders with the same name are told apart by the computer they are on.
+        let known = v.iter().any(|x| x.0 == name(&p));
+        v.push((if known { p.parent().map(name).unwrap_or_default() } else { name(&p) }, p));
+    }
+    v
+}
+
+fn read(dir: &Path, hidden: bool) -> Loaded {
+    let mut v: Vec<Entry> = fs::read_dir(dir).map_err(|e| e.to_string())?.flatten().filter_map(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') && !hidden { return None }
+        let m = fs::metadata(e.path()).or_else(|_| e.metadata()).ok()?;
+        let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+        Some(Entry { name, dir: m.is_dir(), size: m.len(), mtime })
+    }).collect();
+    v.sort_by_key(|e| (!e.dir, e.name.to_lowercase()));
+    Ok(v)
+}
+fn remove(p: &Path) -> io::Result<()> { if fs::symlink_metadata(p)?.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) } }
 
 fn trash() -> PathBuf { home().join(".Trash") }
 
@@ -33,42 +77,78 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     if m.is_symlink() { return std::os::unix::fs::symlink(fs::read_link(from)?, to) }
     if !m.is_dir() { return if m.is_file() { fs::copy(from, to).map(|_| ()) } else { Ok(()) } }
     // List first: when copying a folder into itself, the copy must not be copied again.
-    let names: Vec<_> = fs::read_dir(from)?.flatten().map(|e| e.path()).collect();
+    let names = fs::read_dir(from)?.map(|e| Ok(e?.path())).collect::<io::Result<Vec<_>>>()?;
     fs::create_dir(to)?;
     for p in names { if !to.starts_with(&p) { copy_tree(&p, &to.join(p.file_name().unwrap_or_default()))? } }
     Ok(())
 }
 
+/// True when `dir` is `path` or somewhere below it, whatever links lead there.
+fn inside(dir: &Path, path: &Path) -> bool {
+    match (dir.canonicalize(), path.canonicalize()) { (Ok(d), Ok(p)) => path.symlink_metadata().is_ok_and(|m| m.is_dir()) && d.starts_with(p), _ => false }
+}
+
+fn move_tree(from: &Path, to: &Path) -> io::Result<()> {
+    match fs::rename(from, to) {
+        // Another file system: the original may only go once the copy is safely on the disk.
+        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => copy_and_remove(from, to),
+        r => r,
+    }
+}
+fn copy_and_remove(from: &Path, to: &Path) -> io::Result<()> {
+    copy_tree(from, to)?;
+    unsafe { libc::sync() }
+    if fs::symlink_metadata(from)?.is_dir() { fs::remove_dir_all(from) } else { fs::remove_file(from) }
+}
+
 impl Files {
     pub fn new(path: Option<PathBuf>) -> Self {
-        let h = home();
-        let places = vec![("Beranda", h.clone()), ("Dokumen", h.join("Dokumen")), ("Unduhan", h.join("Unduhan")), ("Tong Sampah", trash()), ("Sistem", "/".into())];
-        let mut f = Files { dir: path.unwrap_or(h), back: vec![], list: vec![], sel: None, scroll: 0, grid: true, hidden: false, ask: None, error: None, job: None, stamp: None, w: 780, h: 460, places };
+        let mut f = Files { dir: path.unwrap_or_else(home), back: vec![], list: vec![], sel: None, scroll: 0, grid: true, hidden: false, ask: None, error: None, job: None, loading: None, stamp: None, w: 780, h: 460, places: places() };
         f.reload();
         f
     }
     fn reload(&mut self) {
-        let keep = self.sel.and_then(|i| self.list.get(i)).map(|e| e.name.clone());
+        self.places = places();
+        let (dir, hidden) = (self.dir.clone(), self.hidden);
+        if is_remote(&dir) { self.loading = Some(Job::start(move || read(&dir, hidden))); return }
+        self.loading = None;
         self.stamp = fs::metadata(&self.dir).and_then(|m| m.modified()).ok();
+        self.loaded(read(&dir, hidden));
+    }
+    fn loaded(&mut self, l: Loaded) {
+        let keep = self.sel.and_then(|i| self.list.get(i)).map(|e| e.name.clone());
         self.error = None;
-        self.list = match fs::read_dir(&self.dir) {
-            Ok(d) => d.flatten().filter_map(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                if name.starts_with('.') && !self.hidden { return None }
-                let m = fs::metadata(e.path()).or_else(|_| e.metadata()).ok()?;
-                let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
-                Some(Entry { name, dir: m.is_dir(), size: m.len(), mtime })
-            }).collect(),
-            Err(e) => { self.error = Some(trf("Folder tidak bisa dibuka: {}", e)); vec![] }
-        };
-        self.list.sort_by_key(|e| (!e.dir, e.name.to_lowercase()));
+        self.list = l.unwrap_or_else(|e| { self.error = Some(trf("Folder tidak bisa dibuka: {}", e)); vec![] });
         self.sel = keep.and_then(|k| self.list.iter().position(|e| e.name == k));
         self.clamp();
+    }
+    /// Change something: at once here, and in the background on another computer.
+    fn work(&mut self, what: &'static str, cx: &mut Cx, f: impl FnOnce() -> io::Result<()> + Send + 'static) {
+        if !is_remote(&self.dir) { let r = f(); return self.result(r, what, cx) }
+        if self.job.is_some() { return cx.toast(tr("Tunggu sampai pekerjaan sebelumnya selesai.")) }
+        self.job = Some((what, Job::start(f)));
+    }
+    fn finish(&mut self, cx: &mut Cx) -> bool {
+        let list = self.loading.as_ref().and_then(|j| j.take());
+        let done = self.job.as_ref().and_then(|j| j.1.take());
+        if list.is_none() && done.is_none() { return false }
+        if let Some(l) = list { self.loading = None; self.loaded(l) }
+        if let (Some(r), Some((what, _))) = (done, self.job.as_ref()) { let what = *what; self.job = None; self.result(r, what, cx) }
+        true
+    }
+    /// Let go of a network folder.
+    fn eject(&mut self, p: PathBuf, cx: &mut Cx) {
+        if self.job.is_some() { return cx.toast(tr("Tunggu sampai pekerjaan sebelumnya selesai.")) }
+        if self.dir.starts_with(&p) { self.go(home(), false) }
+        self.back.retain(|b| !b.starts_with(&p));
+        self.job = Some(("Folder tidak bisa dilepas: {}", Job::start(move || { let s = smb(&["umount", &p.to_string_lossy()], ""); if s.code == 0 { Ok(()) } else { Err(io::Error::other(s.err)) } })));
     }
     fn go(&mut self, d: PathBuf, remember: bool) {
         let old = std::mem::replace(&mut self.dir, d);
         if remember && old != self.dir { self.back.push(old) }
         self.sel = None; self.scroll = 0; self.ask = None;
+        // Nothing of the old folder may stay while the new one is on its way.
+        if is_remote(&self.dir) { self.list.clear(); self.error = None }
         self.reload();
     }
     fn cols(&self) -> i32 { ((self.w - SIDE - 16) / CW).max(1) }
@@ -100,17 +180,20 @@ impl Files {
         let valid = |s: &str| !s.trim().is_empty() && !s.contains('/') && s != "." && s != "..";
         match self.ask.take() {
             Some(Ask::Rename { from, text }) if text != from => {
-                let to = self.dir.join(&text);
                 // rename() would silently replace an existing file.
                 if !valid(&text) { cx.toast(tr("Nama tidak valid.")) }
-                else if to.symlink_metadata().is_ok() && text.to_lowercase() != from.to_lowercase() { cx.toast(tr("Nama itu sudah dipakai.")) }
-                else { let r = fs::rename(self.dir.join(from), to); self.result(r, "Ganti nama gagal: {}", cx) }
+                else if text.to_lowercase() != from.to_lowercase() && self.list.iter().any(|e| e.name == text) { cx.toast(tr("Nama itu sudah dipakai.")) }
+                else {
+                    let (old, to, taken) = (self.dir.join(&from), self.dir.join(&text), tr("Nama itu sudah dipakai."));
+                    self.work("Ganti nama gagal: {}", cx, move || if text.to_lowercase() != from.to_lowercase() && to.symlink_metadata().is_ok() { Err(io::Error::other(taken)) } else { fs::rename(old, to) })
+                }
             }
-            Some(Ask::NewFolder(t)) => if valid(&t) { let r = fs::create_dir(self.dir.join(t)); self.result(r, "Buat folder gagal: {}", cx) } else { cx.toast(tr("Nama tidak valid.")) },
+            Some(Ask::NewFolder(t)) => if valid(&t) { let p = self.dir.join(t); self.work("Buat folder gagal: {}", cx, move || fs::create_dir(p)) } else { cx.toast(tr("Nama tidak valid.")) },
+            Some(Ask::Remove(p)) => { self.sel = None; self.work("Hapus gagal: {}", cx, move || remove(&p)) }
             Some(Ask::EmptyTrash) => {
                 let mut r = Ok(());
                 for e in fs::read_dir(trash()).into_iter().flatten().flatten() {
-                    let one = if e.file_type().is_ok_and(|t| t.is_dir()) { fs::remove_dir_all(e.path()) } else { fs::remove_file(e.path()) };
+                    let one = remove(&e.path());
                     if one.is_err() { r = one }
                 }
                 self.result(r, "Kosongkan tong sampah gagal: {}", cx)
@@ -124,10 +207,10 @@ impl Files {
 
 impl App for Files {
     fn title(&self) -> String {
-        self.places.iter().find(|p| p.1 == self.dir).map(|p| tr(p.0).to_string()).unwrap_or_else(|| self.dir.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned()))
+        self.places.iter().find(|p| p.1 == self.dir).map(|p| p.0.clone()).unwrap_or_else(|| self.dir.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned()))
     }
     fn menus(&self) -> Vec<Menu> {
-        vec![(tr("Ubah"), vec![item(tr("Buka"), Some('o'), 1), item(tr("Folder Baru"), Some('d'), 2), item(tr("Ganti Nama"), Some('r'), 3), separator(), item(tr("Salin"), Some('c'), 4), item(tr("Tempel"), Some('v'), 5),
+        vec![(tr("Ubah"), vec![item(tr("Buka"), Some('o'), 1), item(tr("Folder Baru"), Some('d'), 2), item(tr("Ganti Nama"), Some('r'), 3), separator(), item(tr("Potong"), Some('x'), 11), item(tr("Salin"), Some('c'), 4), item(tr("Tempel"), Some('v'), 5),
                            separator(), item(tr("Pindahkan ke Tong Sampah"), None, 6), item(tr("Kosongkan Tong Sampah…"), None, 7)]),
              (tr("Lihat"), vec![item(tr("Ikon"), Some('1'), 8), item(tr("Daftar"), Some('2'), 9), separator(), item(tr("Berkas Tersembunyi"), Some('h'), 10)])]
     }
@@ -136,16 +219,28 @@ impl App for Files {
             (1, Some(_)) => self.activate(cx),
             (2, _) => self.ask = Some(Ask::NewFolder(tr("Folder Baru").into())),
             (3, Some(_)) => if let Some(e) = self.sel.and_then(|i| self.list.get(i)) { self.ask = Some(Ask::Rename { from: e.name.clone(), text: e.name.clone() }) },
-            (4, Some(p)) => { cx.toast(trf("{} disalin", p.file_name().unwrap_or_default().to_string_lossy())); COPIED.set(Some(p)) }
-            (5, _) => match COPIED.with_borrow(|c| c.clone()) {
+            (4 | 11, Some(p)) => {
+                let name = p.file_name().unwrap_or_default().to_string_lossy();
+                cx.toast(if cmd == 4 { trf("{} disalin", name) } else { trf("{} siap dipindahkan", name) });
+                PICKED.set(Some(Picked { path: p, cut: cmd == 11 }))
+            }
+            (5, _) => match PICKED.with_borrow(|c| c.clone()) {
                 Some(_) if self.job.is_some() => cx.toast(tr("Penyalinan lain masih berjalan.")),
-                Some(from) => {
-                    let to = free_name(&self.dir, &from.file_name().unwrap_or_default().to_string_lossy());
-                    self.job = Some(std::thread::spawn(move || copy_tree(&from, &to)));
+                Some(Picked { path, cut: true }) if path.parent() == Some(&self.dir) => {} // it is here already
+                Some(Picked { path, cut: true }) if inside(&self.dir, &path) => cx.toast(tr("Folder tidak bisa dipindahkan ke dalam dirinya sendiri.")),
+                Some(Picked { path, cut }) => {
+                    let dir = self.dir.clone();
+                    if cut { PICKED.set(None) }
+                    self.job = Some((if cut { "Pemindahan gagal: {}" } else { "Penyalinan gagal: {}" }, Job::start(move || {
+                        let to = free_name(&dir, &path.file_name().unwrap_or_default().to_string_lossy());
+                        if cut { move_tree(&path, &to) } else { copy_tree(&path, &to) }
+                    })));
                 }
                 None => cx.toast(tr("Belum ada berkas yang disalin.")),
             },
             (6, Some(p)) => {
+                // There is no trash on the other side.
+                if is_remote(&p) { self.ask = Some(Ask::Remove(p)); return true }
                 if self.dir.starts_with(trash()) { cx.toast(tr("Sudah berada di tong sampah.")); return true }
                 let r = fs::create_dir_all(trash()).and_then(|_| fs::rename(&p, free_name(&trash(), &p.file_name().unwrap_or_default().to_string_lossy())));
                 self.sel = None;
@@ -167,7 +262,12 @@ impl App for Files {
             let on = *p == self.dir;
             if on { c.rrect(r, 7, t.accent) }
             icons::folder(c, r.x + 10, r.y + 6, 16);
-            c.text_in(rect(r.x + 36, r.y, r.w - 40, r.h), Face::Ui, 13.0, if on { 0xffffffff } else { t.text }, tr(n));
+            let (fg, away) = (if on { 0xffffffff } else { t.text }, is_remote(p));
+            c.text_in(rect(r.x + 36, r.y, r.w - 40, r.h), Face::Ui, 13.0, fg, &ellipsize(Face::Ui, 13.0, n, r.w - if away { 62 } else { 40 }));
+            if away {
+                let (x, y) = (r.right() as f32 - 15.0, r.y as f32 + 13.0);
+                for (x0, y0, x1, y1) in [(-5.0, 1.0, 0.0, -4.5), (0.0, -4.5, 5.0, 1.0), (-5.0, 5.0, 5.0, 5.0)] { c.line(x + x0, y + y0, x + x1, y + y1, 1.8, fg) }
+            }
         }
         // Toolbar: back, up, path
         for (i, on) in [!self.back.is_empty(), self.dir.parent().is_some()].into_iter().enumerate() {
@@ -175,7 +275,10 @@ impl App for Files {
             if i == 0 { c.line(x + 3.0, y - 6.0, x - 3.0, y, 2.0, col); c.line(x - 3.0, y, x + 3.0, y + 6.0, 2.0, col) }
             else { c.line(x - 6.0, y + 3.0, x, y - 3.0, 2.0, col); c.line(x, y - 3.0, x + 6.0, y + 3.0, 2.0, col) }
         }
-        c.text_in(rect(SIDE + 84, 0, c.w - SIDE - 100, TOP), Face::Ui, 13.0, t.dim, &self.dir.to_string_lossy());
+        let busy = if self.job.is_some() { tr("Sebentar…") } else { "" };
+        let bw = text_width(Face::Ui, 13.0, busy);
+        c.text_in(rect(c.w - bw - 16, 0, bw + 4, TOP), Face::Ui, 13.0, t.accent, busy);
+        c.text_in(rect(SIDE + 84, 0, c.w - SIDE - 110 - bw, TOP), Face::Ui, 13.0, t.dim, &ellipsize(Face::Ui, 13.0, &self.dir.to_string_lossy(), c.w - SIDE - 110 - bw));
         c.fill(rect(SIDE, TOP - 1, c.w - SIDE, 1), t.line);
         let old = c.push_clip(rect(SIDE + 1, TOP, c.w - SIDE - 1, c.h - TOP));
         if !self.grid && !self.list.is_empty() {
@@ -206,6 +309,7 @@ impl App for Files {
             }
         }
         if let Some(e) = &self.error { c.text_center(rect(SIDE, TOP, c.w - SIDE, c.h - TOP), Face::Ui, 14.0, t.dim, e) }
+        else if self.loading.is_some() && self.list.is_empty() { c.text_center(rect(SIDE, TOP, c.w - SIDE, c.h - TOP), Face::Ui, 14.0, t.dim, tr("Memuat…")) }
         else if self.list.is_empty() { c.text_center(rect(SIDE, TOP, c.w - SIDE, c.h - TOP), Face::Ui, 14.0, t.dim, tr("Folder ini kosong")) }
         c.set_clip(old);
         if let Some(a) = &self.ask {
@@ -213,7 +317,9 @@ impl App for Files {
             c.fill(b, t.bar);
             c.fill(rect(b.x, b.y, b.w, 1), t.line);
             let (no, yes) = self.bar_buttons();
+            let gone;
             let (label, text, ok) = match a {
+                Ask::Remove(p) => { gone = trf("Hapus permanen {}?", ellipsize(Face::Ui, 13.0, &p.file_name().unwrap_or_default().to_string_lossy(), 150)); (gone.as_str(), None, tr("Hapus")) }
                 Ask::Rename { text, .. } => (tr("Nama baru"), Some(text), tr("Ganti")), Ask::NewFolder(t) => (tr("Nama folder"), Some(t), tr("Buat")),
                 Ask::EmptyTrash => (tr("Hapus permanen semua isi tong sampah?"), None, tr("Hapus")),
             };
@@ -234,7 +340,7 @@ impl App for Files {
     }
     fn event(&mut self, e: Event, cx: &mut Cx) -> bool {
         match e {
-            Event::Down { x, y, clicks, .. } => {
+            Event::Down { x, y, clicks, right, .. } => {
                 if self.ask.is_some() && self.bar().contains(x, y) {
                     let (no, yes) = self.bar_buttons();
                     if no.contains(x, y) { self.ask = None } else if yes.contains(x, y) { self.answer(cx) }
@@ -242,13 +348,18 @@ impl App for Files {
                 }
                 self.ask = None;
                 if x < SIDE {
-                    if let Some((_, p)) = self.places.get((y - 12).div_euclid(32).max(0) as usize) { let p = p.clone(); if p != Path::new("/") { let _ = fs::create_dir_all(&p); } self.go(p, true) }
+                    if let Some((_, p)) = self.places.get((y - 12).div_euclid(32).max(0) as usize) {
+                        let p = p.clone();
+                        if is_remote(&p) && x >= SIDE - 36 { self.eject(p, cx); return true }
+                        if p.starts_with(home()) { let _ = fs::create_dir_all(&p); }
+                        self.go(p, true)
+                    }
                 } else if y < TOP {
                     if x < SIDE + 42 { if let Some(p) = self.back.pop() { self.go(p, false) } }
                     else if x < SIDE + 76 { if let Some(p) = self.dir.parent() { let p = p.to_path_buf(); self.go(p, true) } }
                 } else {
                     self.sel = (0..self.list.len()).find(|i| self.cell(*i).contains(x, y));
-                    if clicks == 2 { self.activate(cx) }
+                    if right { cx.actions.push(Action::ContextMenu) } else if clicks == 2 { self.activate(cx) }
                 }
                 true
             }
@@ -271,6 +382,7 @@ impl App for Files {
                     Key::Enter => self.activate(cx),
                     Key::Backspace if mods.cmd => return self.command(6, cx),
                     Key::Delete => return self.command(6, cx),
+                    Key::Char(c) if mods.ctrl => match c.to_ascii_lowercase() { 'c' => return self.command(4, cx), 'x' => return self.command(11, cx), 'v' => return self.command(5, cx), _ => return false },
                     Key::Backspace => if let Some(p) = self.dir.parent() { let p = p.to_path_buf(); self.go(p, true) },
                     Key::Left => self.sel = step(-1, self.sel), Key::Right => self.sel = step(1, self.sel),
                     Key::Up => self.sel = step(-row, self.sel), Key::Down => self.sel = step(row, self.sel),
@@ -285,16 +397,15 @@ impl App for Files {
     }
     fn resized(&mut self, w: i32, h: i32) { self.w = w; self.h = h; self.clamp() }
     fn tick(&mut self) -> bool {
-        if self.job.as_ref().is_some_and(|j| j.is_finished()) {
-            let r = self.job.take().unwrap().join();
-            self.reload();
-            if let Ok(Err(e)) = r { self.error = Some(trf("Penyalinan gagal: {}", e)) }
-            return true;
-        }
+        let places = places();
+        if places != self.places { self.places = places; return true }
+        if is_remote(&self.dir) { return false }
         let now = fs::metadata(&self.dir).and_then(|m| m.modified()).ok();
         if now != self.stamp { self.reload(); return true }
         false
     }
+    fn fd(&self) -> Option<i32> { self.loading.as_ref().and_then(|j| j.fd()).or_else(|| self.job.as_ref().and_then(|j| j.1.fd())) }
+    fn readable(&mut self, cx: &mut Cx) -> bool { self.finish(cx) }
 }
 
 #[cfg(test)]
@@ -309,6 +420,16 @@ mod tests {
         copy_tree(&d.join("a"), &d.join("a/copy")).unwrap(); // into itself: must end
         assert_eq!(fs::read_to_string(d.join("a/copy/b/x.txt")).unwrap(), "hi");
         assert!(!d.join("a/copy/copy").exists());
+        std::os::unix::fs::symlink(d.join("a/b"), d.join("link")).unwrap();
+        assert!(inside(&d.join("a"), &d.join("a")) && inside(&d.join("link"), &d.join("a")) && !inside(&d, &d.join("a")));
+        // Both ways of moving: within a file system, and to another one.
+        move_tree(&d.join("a/copy"), &d.join("moved")).unwrap();
+        copy_and_remove(&d.join("moved"), &d.join("again")).unwrap();
+        copy_and_remove(&d.join("link"), &d.join("link 2")).unwrap();
+        assert!(!d.join("a/copy").exists() && !d.join("moved").exists() && d.join("a/b/x.txt").exists());
+        assert_eq!(fs::read_to_string(d.join("again/b/x.txt")).unwrap(), "hi");
+        // A copy that fails leaves the original alone.
+        assert!(copy_and_remove(&d.join("again"), &d.join("missing/again")).is_err() && d.join("again/b/x.txt").exists());
         fs::remove_dir_all(d).unwrap();
     }
 }

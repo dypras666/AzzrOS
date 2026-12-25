@@ -38,7 +38,9 @@ a=$!
 (cd crates/loader && CARGO_TARGET_DIR=../../target/loader cargo build --release --target aarch64-unknown-uefi) &
 b=$!
 wait $a; wait $b
+# Where updates come from and the key they are signed with, once ./release.sh init has made them.
+updates=(); if [ -f update/source ]; then updates=(--update-source update/source --update-key update/key.asc); fi
 # The image tool runs here, so it needs none of the size options (and stripping can fail on macOS).
-CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_LTO=off cargo run -q --release -p mkimage --target-dir target/tools -- --kernel "$kdir" --profile "$profile" ${2:+--cmdline "$2"} \
+CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_LTO=off cargo run -q --release -p mkimage --target-dir target/tools -- --kernel "$kdir" --profile "$profile" ${2:+--cmdline "$2"} ${updates[@]+"${updates[@]}"} \
   --amros target/cross/aarch64-unknown-linux-musl/release/amros --loader target/loader/aarch64-unknown-uefi/release/loader.efi \
   --out "build/amrbianos-$profile.img"

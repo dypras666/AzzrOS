@@ -60,7 +60,7 @@ fn is_blank(dev: &str) -> io::Result<bool> {
     Ok(b.iter().all(|x| *x == 0))
 }
 
-/// Mounts the data partition on /data. Slow card readers get a few seconds to appear.
+/// Mounts the data partition on /data, for root alone: nobody else is in its group. Slow card readers get a few seconds to appear.
 pub fn attach() -> io::Result<()> {
     let mut part = find();
     for _ in 0..50 { if part.is_some() { break } std::thread::sleep(std::time::Duration::from_millis(100)); part = find() }
@@ -74,5 +74,5 @@ pub fn attach() -> io::Result<()> {
         f.sync_all()?;
     }
     fs::create_dir_all("/data")?;
-    mount(&dev, "/data", "vfat", libc::MS_NOATIME | libc::MS_NOSUID | libc::MS_NODEV, "iocharset=iso8859-1,utf8=1,shortname=mixed")
+    mount(&dev, "/data", "vfat", libc::MS_NOATIME | libc::MS_NOSUID | libc::MS_NODEV, "iocharset=iso8859-1,utf8=1,shortname=mixed,umask=027")
 }

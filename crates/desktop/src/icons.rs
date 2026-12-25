@@ -59,6 +59,18 @@ fn draw(kind: AppKind, size: i32) -> Canvas {
             let pts = [(15.0, 56.0), (31.0, 56.0), (39.0, 35.0), (50.0, 74.0), (60.0, 46.0), (66.0, 56.0), (85.0, 56.0)];
             for w in pts.windows(2) { c.line(p(w[0].0), p(w[0].1), p(w[1].0), p(w[1].1), p(6.0), 0xff56e0c2) }
         }
+        AppKind::Network => {
+            base(0xff4fb3d9, 0xff2565b5);
+            for (x0, y0, x1, y1) in [(50.0, 38.0, 50.0, 54.0), (28.0, 54.0, 72.0, 54.0), (28.0, 54.0, 28.0, 66.0), (72.0, 54.0, 72.0, 66.0)] { c.line(p(x0), p(y0), p(x1), p(y1), p(5.0), 0xffd6ecff) }
+            for (x, y) in [(36.0, 20.0), (15.0, 60.0), (57.0, 60.0)] { c.rrect(r(x, y, 28.0, 21.0), i(5.0), W) }
+        }
+        AppKind::Remote => {
+            base(0xff6f63c9, 0xff3b3286);
+            screen(&mut c, i(18.0), i(20.0), i(64.0));
+            c.line(p(40.0), p(56.0), p(60.0), p(36.0), p(6.0), W);
+            c.line(p(46.0), p(36.0), p(60.0), p(36.0), p(6.0), W);
+            c.line(p(60.0), p(36.0), p(60.0), p(50.0), p(6.0), W);
+        }
         AppKind::Settings => {
             base(0xffb9bfca, 0xff7b8290);
             for (y, x, col) in [(32.0, 62.0, 0xff2f6fed), (50.0, 36.0, 0xffe0692f), (68.0, 55.0, 0xff2f9e5b)] {
@@ -104,4 +116,34 @@ pub fn file(c: &mut Canvas, x: i32, y: i32, s: i32) {
     c.rrect(r, s / 12, 0xfffbfbfd);
     c.rrect_outline(r, s / 12, 1.0, 0xffb4b8c2);
     for n in 0..3 { c.fill(rect(r.x + s / 8, r.y + s / 5 + n * s / 6, r.w - s / 4, (s / 24).max(1)), 0xffb4b8c2) }
+}
+
+pub fn screen(c: &mut Canvas, x: i32, y: i32, s: i32) {
+    c.fill(rect(x + s * 3 / 8, y + s * 5 / 8, s / 4, s / 4), 0xff8d94a3);
+    c.rrect(rect(x + s / 4, y + s * 13 / 16, s / 2, (s / 10).max(2)), s / 24, 0xff8d94a3);
+    c.rrect(rect(x, y, s, s * 3 / 4), s / 10, 0xffc9ced9);
+    let e = (s / 14).max(1);
+    c.rrect_grad(rect(x + e, y + e, s - 2 * e, s * 3 / 4 - 2 * e), s / 16, 0xff5a94e8, 0xff2c5fb8);
+}
+
+/// The mouse pointer; its tip is one pixel in from the corner.
+pub fn pointer() -> Canvas {
+    let mut c = Canvas::new(20, 26);
+    let pts = [(1.5, 1.5), (1.5, 19.0), (5.8, 15.2), (8.8, 22.0), (11.8, 20.7), (8.9, 14.0), (14.6, 13.6)];
+    let inside = |x: f32, y: f32| {
+        let mut r = false;
+        for i in 0..pts.len() { let (a, b): ((f32, f32), (f32, f32)) = (pts[i], pts[(i + 1) % pts.len()]); if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 { r = !r } }
+        r
+    };
+    let edge = |x: f32, y: f32| (0..pts.len()).map(|i| {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
+    }).fold(f32::MAX, f32::min);
+    let b = c.bounds();
+    let sd = |x: f32, y: f32| if inside(x, y) { -edge(x, y) } else { edge(x, y) };
+    c.sdf(b, |x, y| sd(x, y) - 1.1, |_| 0xffffffff);
+    c.sdf(b, sd, |_| 0xff111318);
+    c
 }

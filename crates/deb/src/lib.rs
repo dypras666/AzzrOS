@@ -90,12 +90,31 @@ impl std::fmt::Display for Problem {
     }
 }
 
+impl Problem {
+    /// Recognise what `dpkg` said about one package.
+    pub fn parse(s: &str) -> Problem {
+        let s = s.trim();
+        let between = |a: &str, b: &str| s.strip_prefix(a)?.split_once(b).map(|x| x.0.to_string());
+        if let Some(a) = between("the package is made for ", " processors, and this one is ") { return Problem::Architecture(a) }
+        if let Some(d) = s.strip_prefix("it depends on ").and_then(|d| d.strip_suffix(", which is not installed")) { return Problem::Needs(d.into()) }
+        if let Some((path, p)) = s.strip_prefix('/').and_then(|r| r.rsplit_once(" belongs to the package ")) { return Problem::Taken { path: path.into(), owner: Some(p.into()) } }
+        if let Some(path) = s.strip_prefix('/').and_then(|r| r.strip_suffix(" belongs to the system")) { return Problem::Taken { path: path.into(), owner: None } }
+        if let Some(p) = s.strip_suffix(" depends on it").filter(|p| valid_name(p)) { return Problem::NeededBy(p.into()) }
+        if let Some(p) = s.strip_suffix(" is not installed").filter(|p| valid_name(p)) { return Problem::NotInstalled(p.into()) }
+        Problem::Io(io::Error::other(s.to_string()))
+    }
+}
+
 /// The packages of a system whose files are under `root`.
-pub struct System { pub root: PathBuf, pub version: String }
+pub struct System {
+    pub root: PathBuf, pub version: String,
+    /// Where programs find the kept packages, if that is not where they are kept.
+    pub shown: Option<PathBuf>,
+}
 
 impl System {
-    pub fn new(root: impl Into<PathBuf>, version: &str) -> Self { System { root: root.into(), version: version.into() } }
-    fn store(&self) -> PathBuf { self.root.join("data/packages") }
+    pub fn new(root: impl Into<PathBuf>, version: &str) -> Self { System { root: root.into(), version: version.into(), shown: None } }
+    pub fn store(&self) -> PathBuf { self.root.join("data/packages") }
     fn status(&self) -> PathBuf { self.root.join("var/lib/dpkg/status") }
     fn list_file(&self, name: &str) -> PathBuf { self.root.join(format!("var/lib/dpkg/info/{name}.list")) }
 
@@ -157,6 +176,11 @@ impl System {
     }
 
     fn large(&self, name: &str) -> PathBuf { self.store().join(format!("{name}.d")) }
+    /// What a link to one of the large files says.
+    fn link(&self, name: &str, file: &Path) -> String {
+        let at = self.shown.clone().unwrap_or_else(|| self.store()).join(format!("{name}.d"));
+        at.join(file.file_name().unwrap_or_default()).to_string_lossy().into_owned()
+    }
 
     /// Write the package again with its large files next to it, and links to them inside.
     fn split(&self, deb: &Path, c: &Control, to: &Path) -> io::Result<()> {
@@ -176,7 +200,7 @@ impl System {
                     // A new name each time: the old version may still be running from the old file.
                     let file = (0..).map(|n| dir.join(n.to_string())).find(|p| !p.exists()).unwrap_or_default();
                     if copy(r, &file)? != e.size { return Err(io::ErrorKind::UnexpectedEof.into()) }
-                    return archive::write_entry(&mut f, &Entry { kind: Kind::Link(file.to_string_lossy().into_owned()), size: 0, ..e.clone() }, r);
+                    return archive::write_entry(&mut f, &Entry { kind: Kind::Link(self.link(c.name(), &file)), size: 0, ..e.clone() }, r);
                 }
                 archive::write_entry(&mut f, e, r)
             })?;
@@ -196,8 +220,8 @@ impl System {
         if !dir.exists() { return }
         let mut used = BTreeSet::new();
         let kept = self.store().join(format!("{name}.deb"));
-        if kept.exists() && walk(&kept, "data", &mut |e, _| { if let Kind::Link(t) = &e.kind { used.insert(PathBuf::from(t)); } Ok(()) }).is_err() { return }
-        for e in fs::read_dir(&dir).into_iter().flatten().flatten() { if !used.contains(&e.path()) { let _ = fs::remove_file(e.path()); } }
+        if kept.exists() && walk(&kept, "data", &mut |e, _| { if let Kind::Link(t) = &e.kind { used.extend(Path::new(t).file_name().map(|n| n.to_owned())); } Ok(()) }).is_err() { return }
+        for e in fs::read_dir(&dir).into_iter().flatten().flatten() { if !used.contains(&e.file_name()) { let _ = fs::remove_file(e.path()); } }
         let _ = fs::remove_dir(dir);
     }
 

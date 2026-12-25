@@ -2,8 +2,11 @@
 use deb::{archive::{walk, Kind}, info, System};
 use std::path::Path;
 
-pub const ROOT: &str = "/";
-pub fn system() -> System { System::new(ROOT, env!("CARGO_PKG_VERSION")) }
+pub fn system() -> System {
+    let s = System::new("/", env!("CARGO_PKG_VERSION"));
+    #[cfg(target_os = "linux")] if Path::new(crate::homes::PROGRAMS).is_dir() { return System { shown: Some(crate::homes::PROGRAMS.into()), ..s } }
+    s
+}
 
 const USAGE: &str = "usage: dpkg -i FILE.deb...    install or update
        dpkg -r PACKAGE...     remove
@@ -13,7 +16,7 @@ const USAGE: &str = "usage: dpkg -i FILE.deb...    install or update
        dpkg -S PATH           say which package a file belongs to
        dpkg -I FILE.deb       describe a package file
        dpkg -c FILE.deb       list its contents
-With --force-depends, missing dependencies are ignored.";
+Installing and removing needs sudo. With --force-depends, missing dependencies are ignored.";
 
 pub fn main(a: &[String]) -> Result<i32, String> {
     let force = a.iter().any(|x| x == "--force-depends" || x == "--force-all");
@@ -21,6 +24,7 @@ pub fn main(a: &[String]) -> Result<i32, String> {
     let Some(what) = rest.next() else { return Err(USAGE.into()) };
     let names: Vec<&str> = rest.collect();
     let s = system();
+    #[cfg(target_os = "linux")] if matches!(what, "-i" | "--install" | "-r" | "--remove" | "-P" | "--purge") && unsafe { libc::geteuid() } != 0 { return Err(format!("this needs an administrator: sudo dpkg {what} …")) }
     let need = || if names.is_empty() { Err(USAGE.to_string()) } else { Ok(&names) };
     let mut bad = 0;
     let mut fail = |n: &str, e: String| { eprintln!("dpkg: {n}: {e}"); bad = 1 };

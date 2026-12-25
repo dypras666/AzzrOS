@@ -49,6 +49,14 @@ fn tree(root: &Path) -> Vec<String> {
     fs::remove_dir_all(r).unwrap();
 }
 
+#[test] fn problems_are_recognised_again() {
+    let own = |s: &str| Some(s.to_string());
+    for p in [Problem::Architecture("riscv64".into()), Problem::Needs("libc6 (>= 2.31)".into()), Problem::Taken { path: "usr/a b".into(), owner: own("x") }, Problem::Taken { path: "etc/passwd".into(), owner: None },
+              Problem::NeededBy("user".into()), Problem::NotInstalled("lib".into()), Problem::Io(std::io::Error::other("the disk is full"))] {
+        assert_eq!(format!("{:?}", Problem::parse(&p.to_string())), format!("{p:?}"));
+    }
+}
+
 #[test] fn what_may_not_be_installed() {
     let r = dir("no");
     let s = System::new(&r, "0.1.0");
@@ -78,7 +86,9 @@ fn tree(root: &Path) -> Vec<String> {
 
 #[test] fn large_files_stay_on_the_disk() {
     let r = dir("large");
-    let s = System::new(&r, "0.1.0");
+    // Users see the kept packages in another place than where they lie.
+    std::os::unix::fs::symlink(r.join("data/packages"), r.join("shown")).unwrap();
+    let s = System { shown: Some(r.join("shown")), ..System::new(&r, "0.1.0") };
     let big = |seed: u32| -> String { (0..LARGE as u32 / 4 + 9).map(|i| format!("{:04x}", (i ^ seed) & 0xffff)).collect() };
     let long = format!("usr/share/{}/{}", "a".repeat(90), "b".repeat(90));
     let pack = |v: &str, seed: u32| make(&r, "browser", v, "", vec![Item { path: "usr/lib/browser/engine".into(), mode: 0o755, what: What::File(big(seed).into()) }, file("usr/bin/browser", v), file(&long, "long"), Item { path: "usr/lib/b".into(), mode: 0o777, what: What::Link("browser".into()) }]);
@@ -86,6 +96,7 @@ fn tree(root: &Path) -> Vec<String> {
     let stored = || fs::read_dir(r.join("data/packages/browser.d")).map_or(0, |d| d.count());
     s.install(&pack("1", 1), false).unwrap();
     assert!(ok(1) && stored() == 1);
+    assert!(fs::read_link(r.join("usr/lib/browser/engine")).unwrap().starts_with(r.join("shown/browser.d")));
     assert!(fs::metadata(r.join("data/packages/browser.deb")).unwrap().len() < 20_000);
     s.install(&pack("2", 2), false).unwrap();
     assert!(ok(2) && stored() == 1);

@@ -1,7 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg", "crates/kit", "crates/deb", "crates/mkdeb"]
-exclude = ["crates/loader", "upstream"]
+members = ["crates/accounts", "crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg", "crates/bootstate", "crates/mkrepo", "crates/net", "crates/kit", "crates/deb", "crates/mkdeb"]
+exclude = ["crates/loader", "crates/zstub", "upstream"]
+
+[patch.crates-io]
+libz-sys = { path = "crates/zstub" }
+
+# The version of AzzrOS. Updates compare it, so each published one is higher than the last.
+[workspace.package]
+version = "0.1.0"
 
 [profile.release]
 opt-level = "s"
@@ -16,6 +23,8 @@ opt-level = 3
 [profile.release.package.azzros-kit]
 opt-level = 3
 [profile.release.package.fontdue]
+opt-level = 3
+[profile.release.package.sha2]
 opt-level = 3
 [profile.dev.package."*"]
 opt-level = 2

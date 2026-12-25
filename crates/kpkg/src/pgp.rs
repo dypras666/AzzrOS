@@ -92,7 +92,7 @@ pub fn verified(file: &str, key: &str) -> Result<String, String> {
     let signed = text.join("\r\n");
     let raw = armour(&format!("-----BEGIN PGP SIGNATURE-----{sig}")).ok_or_else(bad)?;
     let ok = packets(&raw).ok_or_else(bad)?.into_iter().any(|(t, p)| t == 2 && good(p, signed.as_bytes(), &key) == Some(true));
-    if ok { Ok(text.join("\n")) } else { Err("not signed by Armbian".into()) }
+    if ok { Ok(text.join("\n")) } else { Err("not signed with the expected key".into()) }
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 [package]
 name = "os"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 
 [[bin]]
@@ -8,11 +8,14 @@ name = "amros"
 path = "src/main.rs"
 
 [dependencies]
+accounts = { path = "../accounts" }
+bootstate = { path = "../bootstate" }
 desktop = { path = "../desktop" }
 deb = { path = "../deb" }
 kpkg = { path = "../kpkg" }
 libc = "0.2"
 ruzstd = "0.9"
+net = { path = "../net" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fatfs = { version = "0.3", default-features = false, features = ["std", "alloc"] }

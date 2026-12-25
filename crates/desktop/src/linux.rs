@@ -1,11 +1,15 @@
 //! Screen output through DRM/KMS (or a plain framebuffer) and input through evdev.
-use crate::{app::*, gfx::*, wm::Desktop};
+use crate::{app::*, gate::System, gfx::*, icons, keys::{PLAIN, SHIFT}, mirror::Mirror, sharing::PICTURE, wm::Desktop};
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirEntryExt, OpenOptionsExt};
+use std::os::unix::net::UnixDatagram;
+use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn ioctl<T>(f: &File, nr: u32, arg: &mut T) -> io::Result<()> {
@@ -36,7 +40,7 @@ struct Fb { id: u32, w: u32, h: u32, pitch: u32, bpp: u32, depth: u32, handle: u
 #[repr(C)] #[derive(Default)]
 struct Dirty { fb: u32, flags: u32, color: u32, n: u32, clips: u64 }
 
-struct Screen { w: i32, h: i32, stride: usize, mem: *mut u32, len: usize, dev: File, fb: Option<u32>, handle: u32, conn: u32, virt: bool, native: (u16, u16) }
+struct Screen { w: i32, h: i32, stride: usize, mem: *mut u32, len: usize, dev: File, fb: Option<u32>, handle: u32, crtc: u32, mode: Mode, conn: u32, virt: bool, native: (u16, u16) }
 
 impl Drop for Screen {
     fn drop(&mut self) {
@@ -115,9 +119,9 @@ impl Screen {
             let mut m = MapDumb { handle: d.handle, ..Default::default() };
             ioctl(&dev, drm::<MapDumb>(0xB3), &mut m)?;
             let mem = map(&dev, d.size as usize, m.offset as i64)?;
-            let mut set = Crtc { conns: &id as *const u32 as u64, n_conns: 1, id: crtc, fb: fb.id, valid: 1, mode, ..Default::default() };
-            ioctl(&dev, drm::<Crtc>(0xA2), &mut set)?;
-            return Ok(Screen { w: w as i32, h: h as i32, stride: d.pitch as usize / 4, mem, len: d.size as usize, dev, fb: Some(fb.id), handle: d.handle, conn: id, virt, native: own.map_or((0, 0), |m| (m.w, m.h)) });
+            let s = Screen { w: w as i32, h: h as i32, stride: d.pitch as usize / 4, mem, len: d.size as usize, dev, fb: Some(fb.id), handle: d.handle, crtc, mode, conn: id, virt, native: own.map_or((0, 0), |m| (m.w, m.h)) };
+            s.power(true)?;
+            return Ok(s);
         }
         Err(none("no display is connected"))
     }
@@ -132,13 +136,21 @@ impl Screen {
         let u = |o: usize| u32::from_ne_bytes([fix[o], fix[o + 1], fix[o + 2], fix[o + 3]]);
         let (w, h, bpp, len, line) = (var[0], var[1], var[6], u(24), u(48));
         if bpp != 32 || w == 0 || line < w * 4 || (len as u64) < line as u64 * h as u64 { return Err(io::Error::new(io::ErrorKind::Unsupported, format!("framebuffer {w}x{h} at {bpp} bpp"))) }
-        Ok(Screen { w: w as i32, h: h as i32, stride: line as usize / 4, mem: map(&dev, len as usize, 0)?, len: len as usize, dev, fb: None, handle: 0, conn: 0, virt: false, native: (0, 0) })
+        Ok(Screen { w: w as i32, h: h as i32, stride: line as usize / 4, mem: map(&dev, len as usize, 0)?, len: len as usize, dev, fb: None, handle: 0, crtc: 0, mode: Mode::default(), conn: 0, virt: false, native: (0, 0) })
     }
 
     fn open() -> io::Result<Screen> {
         let mut last = io::Error::new(io::ErrorKind::NotFound, "no display device");
         for i in 0..4 { match Screen::drm(&format!("/dev/dri/card{i}")) { Ok(s) => return Ok(s), Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {} Err(e) => last = e } }
         Err(last)
+    }
+
+    /// Show the picture, or stop sending one so that the monitor goes to sleep.
+    fn power(&self, on: bool) -> io::Result<()> {
+        let Some(fb) = self.fb else { return Ok(()) };
+        let mut set = Crtc { id: self.crtc, ..Default::default() };
+        if on { set = Crtc { conns: &self.conn as *const u32 as u64, n_conns: 1, fb, valid: 1, mode: self.mode, ..set } }
+        ioctl(&self.dev, drm::<Crtc>(0xA2), &mut set)
     }
 
     /// A new screen if the virtual machine's window has changed size. Real monitors are not asked:
@@ -180,35 +192,13 @@ impl Screen {
     }
 }
 
-fn pointer_image() -> Canvas {
-    let mut c = Canvas::new(20, 26);
-    let pts = [(1.5, 1.5), (1.5, 19.0), (5.8, 15.2), (8.8, 22.0), (11.8, 20.7), (8.9, 14.0), (14.6, 13.6)];
-    let inside = |x: f32, y: f32| {
-        let mut r = false;
-        for i in 0..pts.len() { let (a, b): ((f32, f32), (f32, f32)) = (pts[i], pts[(i + 1) % pts.len()]); if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 { r = !r } }
-        r
-    };
-    let edge = |x: f32, y: f32| (0..pts.len()).map(|i| {
-        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-        (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
-    }).fold(f32::MAX, f32::min);
-    let b = c.bounds();
-    let sd = |x: f32, y: f32| if inside(x, y) { -edge(x, y) } else { edge(x, y) };
-    c.sdf(b, |x, y| sd(x, y) - 1.1, |_| 0xffffffff);
-    c.sdf(b, sd, |_| 0xff111318);
-    c
-}
-
 #[repr(C)] #[derive(Clone, Copy)]
 struct InputEvent { sec: i64, usec: i64, kind: u16, code: u16, value: i32 }
 
-struct Device { path: String, file: File, x: Option<(i32, i32)>, y: Option<(i32, i32)> }
+struct Device { file: File, x: Option<(i32, i32)>, y: Option<(i32, i32)> }
 
 impl Device {
-    fn open(path: &str) -> io::Result<Device> {
-        let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(path)?;
+    fn new(file: File) -> Device {
         let range = |axis: u32| {
             let mut a = [0i32; 6];
             (ioctl(&file, 2 << 30 | 24 << 16 | 0x45 << 8 | (0x40 + axis), &mut a).is_ok() && a[2] > a[1]).then_some((a[1], a[2]))
@@ -216,12 +206,63 @@ impl Device {
         let (x, y) = (range(0), range(1));
         // Keep key presses from also reaching the text console behind the desktop.
         unsafe { libc::ioctl(file.as_raw_fd(), (1u32 << 30 | 4 << 16 | 0x45 << 8 | 0x90) as _, 1) };
-        Ok(Device { path: path.into(), file, x, y })
+        Device { file, x, y }
     }
 }
 
-const PLAIN: &[u8; 58] = b"\0\x001234567890-=\0\0qwertyuiop[]\0\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ";
-const SHIFT: &[u8; 58] = b"\0\0!@#$%^&*()_+\0\0QWERTYUIOP{}\0\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
+/// `inputd`: opens keyboards and mice as they appear and hands them to the desktop through descriptor 0.
+/// The desktop cannot do that itself once it runs as the user, who must not be able to read them behind its back.
+pub fn inputd() -> io::Result<()> {
+    let out = UnixDatagram::from(unsafe { OwnedFd::from_raw_fd(0) });
+    let mut known: HashSet<(std::ffi::OsString, u64)> = HashSet::new();
+    loop {
+        // A device that is plugged in again gets its old name, but another inode.
+        let now: HashSet<_> = std::fs::read_dir("/dev/input").into_iter().flatten().flatten().filter(|e| e.file_name().as_bytes().starts_with(b"event")).map(|e| (e.file_name(), e.ino())).collect();
+        for k in now.difference(&known).cloned().collect::<Vec<_>>() {
+            let Ok(f) = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(std::path::Path::new("/dev/input").join(&k.0)) else { continue };
+            pass(&out, &f)?;
+            known.insert(k);
+        }
+        known.retain(|k| now.contains(k));
+        // Until the next look, or until the desktop is gone.
+        let mut p = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+        if unsafe { libc::poll(&mut p, 1, 1000) } > 0 { return Ok(()) }
+    }
+}
+
+const ROOM: usize = unsafe { libc::CMSG_SPACE(4) } as usize;
+#[repr(align(8))] struct Control([u8; ROOM]);
+
+fn message<T>(c: &mut Control, f: impl FnOnce(&mut libc::msghdr) -> T) -> T {
+    let mut byte = 0u8;
+    let mut part = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
+    let mut m: libc::msghdr = unsafe { std::mem::zeroed() };
+    m.msg_iov = &mut part;
+    m.msg_iovlen = 1;
+    m.msg_control = c.0.as_mut_ptr().cast();
+    m.msg_controllen = ROOM as _;
+    f(&mut m)
+}
+
+fn pass(to: &UnixDatagram, f: &File) -> io::Result<()> {
+    message(&mut Control([0; ROOM]), |m| unsafe {
+        let h = libc::CMSG_FIRSTHDR(m);
+        (*h).cmsg_level = libc::SOL_SOCKET;
+        (*h).cmsg_type = libc::SCM_RIGHTS;
+        (*h).cmsg_len = libc::CMSG_LEN(4) as _;
+        libc::CMSG_DATA(h).cast::<i32>().write_unaligned(f.as_raw_fd());
+        if libc::sendmsg(to.as_raw_fd(), m, 0) < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    })
+}
+
+/// The next device that `inputd` has sent, if there is one.
+fn receive(from: &UnixDatagram) -> Option<File> {
+    message(&mut Control([0; ROOM]), |m| unsafe {
+        if libc::recvmsg(from.as_raw_fd(), m, libc::MSG_DONTWAIT | libc::MSG_CMSG_CLOEXEC) <= 0 { return None }
+        let h = libc::CMSG_FIRSTHDR(m);
+        (!h.is_null() && (*h).cmsg_type == libc::SCM_RIGHTS).then(|| File::from_raw_fd(libc::CMSG_DATA(h).cast::<i32>().read_unaligned()))
+    })
+}
 
 pub fn keymap(code: u16, shift: bool, caps: bool, num: bool) -> Option<Key> {
     Some(match code {
@@ -240,8 +281,8 @@ pub fn keymap(code: u16, shift: bool, caps: bool, num: bool) -> Option<Key> {
     })
 }
 
-/// Run the desktop; returns only if it cannot start.
-pub fn run() -> io::Result<()> {
+/// Run the desktop; returns only if it cannot start. Starts as root, and becomes the user who logs in.
+pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
     let t0 = Instant::now();
     let mut screen = loop {
         match Screen::open() {
@@ -251,10 +292,18 @@ pub fn run() -> io::Result<()> {
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
     };
-    let cur = pointer_image();
-    let mut d = Desktop::new(screen.w, screen.h, Settings::load());
-    d.on_power = Box::new(|p| unsafe { libc::sync(); libc::kill(1, if p == Power::Off { libc::SIGUSR2 } else { libc::SIGTERM }); });
-    if std::env::var_os("AMR_VOLATILE").is_some() { d.toast(tr("Penyimpanan tidak ditemukan. Berkas hilang saat komputer mati.")) }
+    let cur = icons::pointer();
+    let (input, theirs) = UnixDatagram::pair()?;
+    Command::new("/bin/amros").arg("inputd").stdin(OwnedFd::from(theirs)).spawn()?;
+    let mut d = Desktop::new(screen.w, screen.h, sys.defaults());
+    d.on_power = Box::new(|p| match p {
+        // Init starts the desktop again, as root and with the login screen.
+        Power::Logout => std::process::exit(0),
+        p => if let Err(e) = Command::new(if p == Power::Off { "/bin/poweroff" } else { "/bin/reboot" }).spawn() { eprintln!("desktop: {e}") },
+    });
+    // Only root may take the note away, so before anybody logs in.
+    d.news = crate::apps::update::news();
+    d.start(sys);
     eprintln!("desktop: {}x{} ready", screen.w, screen.h);
 
     let mut devs: Vec<Device> = vec![];
@@ -262,11 +311,13 @@ pub fn run() -> io::Result<()> {
     let mut shown = (mx as i32, my as i32);
     let mut held: HashSet<u16> = HashSet::new();
     let (mut caps, mut num) = (false, true);
-    let mut last_scan = Instant::now() - Duration::from_secs(9);
+    // The key that ended the screen saver, and whether the screen is switched off.
+    let (mut woke, mut dark) = (0, false);
     let mut last_frame = Instant::now();
     let mut last_size = Instant::now();
+    let (mut mirror, mut watched) = (None::<Mirror>, false);
     loop {
-        if last_size.elapsed() > Duration::from_millis(500) {
+        if last_size.elapsed() > Duration::from_millis(500) && !d.resting() {
             last_size = Instant::now();
             if let Some(s) = screen.changed() {
                 mx *= s.w as f32 / screen.w as f32;
@@ -275,17 +326,15 @@ pub fn run() -> io::Result<()> {
                 d.resize(screen.w, screen.h);
                 eprintln!("desktop: {}x{} resized", screen.w, screen.h);
             }
+            // Only for the user who chose to share the screen: the login screen, which runs as root, is not shown to anybody.
+            if unsafe { libc::geteuid() } != 0 && !mirror.as_ref().is_some_and(|m| m.is_current(PICTURE)) { mirror = Mirror::open(PICTURE).ok(); watched = false }
         }
-        if last_scan.elapsed() > Duration::from_secs(1) {
-            last_scan = Instant::now();
-            for e in std::fs::read_dir("/dev/input").into_iter().flatten().flatten() {
-                let p = e.path().to_string_lossy().into_owned();
-                if p.contains("/event") && !devs.iter().any(|d| d.path == p) { if let Ok(dev) = Device::open(&p) { devs.push(dev) } }
-            }
-        }
+        while let Some(f) = receive(&input) { devs.push(Device::new(f)) }
         let wins = d.fds();
-        let mut fds: Vec<libc::pollfd> = devs.iter().map(|d| d.file.as_raw_fd()).chain(wins.iter().map(|w| w.1)).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
-        let wait = if d.busy() { 15u64.saturating_sub(last_frame.elapsed().as_millis() as u64) as i32 } else { 400 };
+        let mut fds: Vec<libc::pollfd> = devs.iter().map(|d| d.file.as_raw_fd()).chain([input.as_raw_fd()]).chain(wins.iter().map(|w| w.1)).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+        let wait = if d.busy() { 15u64.saturating_sub(last_frame.elapsed().as_millis() as u64) as i32 } else { d.wait() };
+        // With the screen saver on it might wait for ever, and a viewer who comes then would not get a picture.
+        let wait = if mirror.is_some() && !(0..=500).contains(&wait) { 500 } else { wait };
         unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, wait) };
 
         let mut gone = vec![];
@@ -311,28 +360,44 @@ pub fn run() -> io::Result<()> {
                         (3, 0) => mx = scale(dev.x, screen.w).unwrap_or(mx), (3, 1) => my = scale(dev.y, screen.h).unwrap_or(my),
                         (1, 0x110 | 0x111 | 0x14a) if e.value < 2 => { d.pointer(mx as i32, my as i32); d.button(e.value == 1, e.code == 0x111) }
                         (1, code) if code < 0x100 => {
-                            if e.value == 1 { held.insert(code); } else if e.value == 0 { held.remove(&code); }
+                            if e.value == 1 { held.insert(code); if d.touch() { woke = code } } else if e.value == 0 { held.remove(&code); }
                             let h = |c: &[u16]| c.iter().any(|c| held.contains(c));
                             let m = Mods { shift: h(&[42, 54]), ctrl: h(&[29, 97]), cmd: h(&[125, 126, 56, 100]) };
                             d.set_mods(m);
+                            // It does nothing else, however long it is held.
+                            if code == woke { if e.value == 0 { woke = 0 } continue }
                             if code == 58 && e.value == 1 { caps = !caps }
                             if code == 69 && e.value == 1 { num = !num }
-                            if e.value > 0 { if let Some(k) = keymap(code, m.shift, caps, num) { d.key(k) } }
+                            if !d.raw_key(code, e.value > 0) && e.value > 0 { if let Some(k) = keymap(code, m.shift, caps, num) { d.key(k) } }
                         }
                         _ => {}
                     }
                 }
             }
         }
-        for i in gone.into_iter().rev() { devs.remove(i); held.clear() }
+        for i in gone.into_iter().rev() { devs.remove(i); for k in held.drain() { d.raw_key(k, false); } }
         for (w, p) in wins.iter().zip(&fds[fds.len() - wins.len()..]) { if p.revents != 0 { d.readable(w.0) } }
         d.tick();
 
-        let at = (mx as i32, my as i32);
+        let viewers = mirror.as_ref().map_or(0, |m| m.viewers());
+        if (viewers > 0) != watched {
+            watched = viewers > 0;
+            if let Some(m) = &mirror { if watched { d.toast(tr("Layar ini sedang dilihat dari komputer lain.")); m.publish(&d.frame, d.frame.bounds()) } else { m.forget() } }
+        }
+
+        // A virtual screen stays on, for its window would only show a message; it is black anyway.
+        let off = d.screen_off() && !screen.virt;
+        // On again before painting: until then the monitor shows the black that was left there, not what is behind the lock.
+        if off != dark { match screen.power(!off) { Ok(()) => dark = off, Err(e) => eprintln!("desktop: cannot switch the screen {}: {e}", if off { "off" } else { "on" }) } }
+
+        let at = if d.resting() { (-99, -99) } else { (mx as i32, my as i32) };
         let whole = |p: (i32, i32)| rect(p.0 - 1, p.1 - 1, cur.w, cur.h);
         if d.busy() && last_frame.elapsed() >= Duration::from_millis(14) {
             last_frame = Instant::now();
-            if let Some(r) = d.render() { screen.show(&d.frame, r, &cur, (at.0 - 1, at.1 - 1)) }
+            if let Some(r) = d.render() {
+                screen.show(&d.frame, r, &cur, (at.0 - 1, at.1 - 1));
+                if let Some(m) = mirror.as_ref().filter(|_| watched) { m.publish(&d.frame, r) }
+            }
         }
         if at != shown || t0.elapsed() < Duration::from_secs(1) {
             for r in [whole(shown), whole(at)] { screen.show(&d.frame, r, &cur, (at.0 - 1, at.1 - 1)) }

@@ -2,6 +2,10 @@ use crate::{app::*, gfx::*, icons};
 
 pub struct About;
 
+/// Releases are named after the letters of the Lampung script, in order: Ka, Ga, Nga, and so on.
+/// Change this together with the version. The letter is in the Azzura Lampung font.
+const RELEASE: (&str, char) = ("Ka", '\u{ef80}');
+
 pub fn facts() -> Vec<(&'static str, String)> {
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default().trim_matches(['\0', '\n', ' ']).to_string();
     let mem = super::monitor::memory();
@@ -20,8 +24,8 @@ impl App for About {
         let t = theme();
         c.fill(c.bounds(), t.panel);
         c.blit(&icons::icon(AppKind::About, 92), c.w / 2 - 46, 18);
-        c.text_center(rect(0, 118, c.w, 30), Face::Bold, 21.0, t.text, "amrbianos");
-        c.text_center(rect(0, 147, c.w, 20), Face::Ui, 13.0, t.dim, &trf("Versi {}, kernel dari Armbian", env!("CARGO_PKG_VERSION")));
+        c.text_center(rect(0, 118, c.w, 30), Face::Bold, 21.0, t.text, &format!("amrbianos {}", RELEASE.1));
+        c.text_center(rect(0, 147, c.w, 20), Face::Ui, 13.0, t.dim, &trf("Versi {}, kernel dari Armbian", format_args!("{} {}", env!("CARGO_PKG_VERSION"), RELEASE.0)));
         for (i, (k, v)) in facts().iter().enumerate() {
             let y = 186 + i as i32 * 27;
             let w = text_width(Face::Bold, 13.0, k);

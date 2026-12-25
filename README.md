@@ -4,12 +4,14 @@ A small desktop operating system for ARM64 computers. The kernel is Armbian's; e
 
 | Part | What it is | Where |
 |---|---|---|
-| Boot program | UEFI, unpacks the kernel, falls back if an updated kernel fails | `crates/loader` |
-| System | init, drivers, network, shell and 45 tools in one static program | `crates/os` |
-| Desktop | Compositor, dock, menu bar, search, 7 programs. No X11, Wayland or GTK | `crates/desktop` |
+| Boot program | UEFI, unpacks the kernel, falls back if an update fails | `crates/loader`, `crates/bootstate` |
+| System | init, drivers, network, accounts, shell and 59 tools in one static program | `crates/os` |
+| Desktop | Compositor, dock, menu bar, search, 9 programs. No X11, Wayland or GTK | `crates/desktop` |
 | Program windows | What a program from a package draws with, and how it talks to the desktop | `crates/kit` |
 | Program packages | Reading, installing and making `.deb` files | `crates/deb`, `crates/mkdeb` |
-| Kernel packages | Signature check, unpacking, choice of drivers | `crates/kpkg` |
+| Accounts | Users, passwords and groups in the usual Linux files | `crates/accounts` |
+| Network | SMB listing, RDP and VNC viewers, VNC server | `crates/net` |
+| Updates | Signature check, unpacking, choice of drivers; making the update repository | `crates/kpkg`, `crates/mkrepo` |
 | Image builder | GPT, FAT, initrd | `crates/mkimage`, `crates/gptlite` |
 
 `upstream/armbian-build` is a clone of Armbian's build framework, for reference only. The build does not use it.
@@ -30,8 +32,68 @@ The desktop takes on the size of the QEMU window, full screen included.
 | ⌘ Tab | Next window |
 | ⌘ N / W / M / Q | New / close / minimise / quit |
 | ⌘ C / V / X / Z / S | Copy / paste / cut / undo / save |
+| ⌘ L | Lock the screen |
+| Right click in Files | Open, copy, cut, paste and more; Ctrl C / X / V work there too |
 
 ⌘ is the Super/Windows key; Alt works too. Drag a window to the left, right or top edge to tile it.
+
+## First start and accounts
+
+The first start asks for a language, a computer name and time zone, the first account, and a look. A board without a screen asks the same on its serial port.
+The first account is an administrator. More are added under Settings > Users, or in the terminal:
+
+```bash
+sudo useradd -c "Sari Dewi" sari    # asks for a password; add -G sudo for an administrator
+sudo usermod -aG sudo sari          # make an administrator; -rG takes it back
+sudo userdel sari                   # keeps the files; -r deletes them too
+passwd                              # change your own password
+```
+
+- Accounts are in `/etc/passwd`, `/etc/shadow` and `/etc/group`, with SHA-512 passwords. `/etc` is in memory; the lasting copy is `/data/etc`.
+- The desktop runs as whoever logged in, not as root. Administrators use `sudo`, and may install updates without a password because updates are signed.
+- People cannot read each other's files. FAT32 has no owners, so each home in `/data/home` is mounted with its user as the owner of everything in it.
+- The disk is not encrypted: whoever takes it out can read it.
+- On an installation from before there were accounts, the existing files go to the first account.
+- A forgotten password can only be replaced by another administrator, with `sudo passwd NAME`.
+
+## Other computers
+
+The Network program opens folders and screens of other computers, and shares this one's.
+
+| From | To | How |
+|---|---|---|
+| AzzrOS | Windows, Mac or NAS folders | SMB 3. They appear in Files, and under `/net/USER/COMPUTER/FOLDER` |
+| AzzrOS | Windows desktop | RDP, with Remote Desktop switched on in Windows |
+| AzzrOS | Mac screen, or any VNC server | VNC, with Screen Sharing and its VNC password switched on |
+| Windows, Mac | The folder `Publik` in your home | `\\ADDRESS\Publik` or `smb://ADDRESS/Publik`, with your user name and the password the program shows |
+| Mac, or a VNC program elsewhere | This screen | `vnc://ADDRESS`, with the password the program shows. Windows has no VNC viewer of its own |
+
+```bash
+smb list 192.168.1.10 -u budi                 # the password is read from standard input
+smb mount //192.168.1.10/Dokumen -u budi      # opens it, and prints where
+smb umount /net/budi/192.168.1.10/Dokumen
+```
+
+- Nothing is shared until you switch it on, and only while you are logged in. The passwords are random and are not the one of your account.
+- **VNC is not encrypted, and its passwords have at most 8 letters.** Use it on a network you trust. RDP is encrypted. SMB never sends the password itself, but the files may travel in the clear.
+- The first time you connect to a Windows desktop its certificate is remembered. If it changes later you are asked before going on.
+- Not there yet: finding computers by itself, a shared clipboard, sound, and copying files over a remote screen.
+- Tried between two AzzrOS machines, and against impacket (SMB client and server), macOS's own SMB client, QEMU's VNC server and an IronRDP server. **Not yet tried against a real Windows computer or a Mac's Screen Sharing.**
+- In QEMU, `run.sh` makes the shared folder and screen reachable from the host as `smb://127.0.0.1:4450/Publik` and `vnc://127.0.0.1:5901`.
+
+## Automatic lock and screen saver
+
+After 10 minutes without input the screen saver starts and the screen is locked. Settings > Lock Screen changes the time (1 to 60 minutes), the screen saver, and whether to lock.
+
+| Screen saver | What it does | Measured in QEMU |
+|---|---|---|
+| Clock | The time on black, in another place every minute so that nothing burns in | 2 to 8 ms of processor time and 1 wake-up in 62 s |
+| Screen Off | Stops the video signal, so that the monitor goes to sleep. In a virtual machine the screen only turns black | No processor time and no wake-ups in 20 s |
+| None | The desktop or the lock screen stays visible | 20 to 75 ms and 49 wake-ups in 20 s |
+
+- Clock and Screen Off use no extra memory. While either is on, the desktop paints nothing else and the programs in it are not asked for updates; they do go on running.
+- The key or click that ends it does nothing else.
+- Switching a monitor off and on again was tried with QEMU's display driver only, not with a real monitor.
 
 ## Languages
 
@@ -44,28 +106,58 @@ The fonts hold Latin letters only, so Arabic, Chinese and the like would need an
 Every program has a repository of its own and comes as a Debian package (`.deb`, `arm64`). Open the file in the file manager, or use the terminal:
 
 ```bash
-dpkg -i FILE.deb    # install or update; -r NAME removes, -l lists, -L NAME shows the files
+sudo dpkg -i FILE.deb    # install or update; -r NAME removes
+dpkg -l                  # list; -L NAME shows the files of a package
 ```
 
-From this computer, with the virtual machine switched off: `./run.sh --install FILE.deb`. Packages are kept in `/data/packages` and unpacked at every start, so a new system image does not remove them.
+Installing and removing asks for the password of an administrator, because packages are not signed. Programs run as whoever started them.
+
+Packages are kept in `/data/packages` and unpacked at every start, so a new system image does not remove them. Files of 4 MB and more stay on the disk; users see them, to read only, under `/run/packages`.
+
+From this computer, with the virtual machine switched off: `./run.sh --install FILE.deb`.
 
 A program is one static executable, a `.desktop` file in `/usr/share/applications` and a PNG icon in `/usr/share/icons/hicolor/256x256/apps`. Its package needs `Depends: azzros (>= 0.1.0)`. `crates/mkdeb` makes the package. Lembar, the spreadsheet, is an example.
 
-## Kernel updates
+## Updates
 
-In Settings > Kernel, or in the terminal:
+AzzrOS itself and the Linux kernel are updated in the same place: Settings > Updates, or the terminal.
 
 ```bash
-kernel                  # what is running, built in, or waiting for a restart
-kernel check edge       # look for a newer one; branches: current, edge
-kernel update edge      # download and install; used after a restart
-kernel rollback         # return to the built-in kernel
+update                     # what is running, waiting for a restart, unfinished or failed
+update check               # look for newer versions; --edge for the newest kernel branch
+update install             # everything there is; or name one: system, kernel
+update resume              # go on with an update that was cut short; also: pause, cancel
+update rollback            # return to the version before; reset returns to the one in the image
+update history
+update source [ADDRESS]    # where AzzrOS updates come from; - returns to the address in the image
 ```
 
-- Packages come from Armbian over plain HTTP. The index has to be signed with Armbian's key, which is built in, and the package has to match the index.
-- The built-in kernel is never overwritten. Updates go to `/data/boot` on the data partition and take about 40 MB (150 MB while installing).
-- A new kernel is on trial until the desktop (or a serial shell) has been up for 12 seconds. If it does not get there, the next start uses the previous kernel. A kernel that panics restarts by itself after 10 seconds; one that hangs needs the power switched off and on.
-- Only the kernel and its drivers are updated this way, not the desktop or tools.
+Everybody can look; only administrators can change something. `kernel check|update|rollback` still works for the kernel alone.
+
+**Interrupted downloads** go on where they stopped: after a lost connection by themselves, after a power cut or a restart with `update resume` or the button in Settings.
+
+**A bad update should not leave a computer that does not start.**
+
+- The versions in the image are never overwritten. Updates are separate files in `/data/boot`, and become active only once they are complete and checked. A new system has to pass a self-test first, on the computer itself.
+- A new version is on trial until the desktop (without a screen: a shell or the network) has been up for 12 seconds. If it panics, or is not up after 90 seconds, the computer restarts with the previous version and says so.
+- A computer that hangs without a panic has to be switched off by hand. The next start then uses the previous version.
+- If init crashes, it starts over in place instead of taking the kernel down with it. Open programs are lost, files are not.
+- With an update installed, "Press a key to choose another version" appears for half a second at the start. The menu offers the installed, the previous and the built-in version.
+
+Both kinds of packages come over plain HTTP. The index has to be signed with the right key (Armbian's for the kernel, yours for AzzrOS), and each package has to match the index.
+A kernel takes about 40 MB, and 150 MB while installing; the system less than 1 MB.
+
+### Publishing an update
+
+```bash
+./release.sh init http://server/path     # once: makes the signing key and remembers the address in update/
+./build.sh vm                            # images made from now on look for updates there
+# for each release: raise the version in Cargo.toml, then
+./release.sh patch "Fixes the clock."    # or security, feature; each further argument is one more line of notes
+```
+
+Then copy `build/repo` to that server; any web server that answers plain HTTP will do. The key is `~/.config/azzros/signing.pem`.
+Keep a copy of it and never publish it: installed computers accept updates only from that key.
 
 `./build.sh kernel [current|edge]` moves the kernel used for new images, recorded in `kernel.lock`.
 
@@ -81,20 +173,21 @@ The first start stretches the data partition to the end of the disk and formats 
 
 - Ordinary Linux programs (Firefox, LibreOffice, `apt` packages) do not run: there is no glibc, X11, Wayland or package manager.
 - No Wi-Fi, sound, Bluetooth, GPU acceleration or HTTPS yet. Network is wired, IPv4 only.
-- One user, root, without a password. Do not keep important data on it or use it on a network you do not trust.
+- One person at a time: logging out closes that person's programs. The shared screen is the same one that is in front of the computer.
 - US keyboard layout only. The shell has no `if`, `for` or `$(...)` yet.
-- Files are kept on FAT32: at most 4 GB each, without permissions.
+- Files are kept on FAT32: at most 4 GB each. They have no permissions of their own: everything in a home belongs to its user.
 
 ## Tests
 
 ```bash
 cargo test --release            # SHOTS=dir keeps pictures of the desktop
 cargo test -p desktop           # debug build: also checks that button texts fit
-python3 tests/vm.py dir         # boots in QEMU; needs a test image, see the top of the file
+python3 tests/vm.py dir         # boots eight machines in QEMU at once; needs a test image, see the top of the file
 python3 tests/vm.py dir kernel  # kernel update, fallback and rollback; downloads about 90 MB
+python3 tests/update.py build/kernel-*    # system updates: broken connection, power cut, kernel panic, dead desktop
 ```
 
 ## Licence
 
-The kernel is GPL-2.0; if you pass an image on, pass on its source too. The Inter and JetBrains Mono fonts are under the OFL (`crates/kit/assets/`).
+The kernel is GPL-2.0; if you pass an image on, pass on its source too. The Inter, JetBrains Mono and Azzura Lampung fonts are under the OFL (`crates/kit/assets/`).
 Icons, logo and wallpapers were made for this project. It contains no Apple assets and no Armbian logo.
