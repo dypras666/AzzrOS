@@ -85,8 +85,8 @@ impl Gate {
     fn margin(w: i32) -> i32 { if w >= 900 { 72 } else { 32 } }
 
     fn time(&self) -> String {
-        let (_, mo, d, h, m, wd) = civil(now_secs() + self.settings.utc_offset as i64 * 3600);
-        format!("{}|{} {} {}", lang::time(h, m), lang::day(wd as usize), d, lang::month(mo as usize - 1))
+        let (time, date) = lang::now(self.settings.utc_offset);
+        format!("{time}|{date}")
     }
 
     // ---- layout --------------------------------------------------------------------------

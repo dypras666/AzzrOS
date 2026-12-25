@@ -220,6 +220,9 @@ fn all_languages() {
         click(&mut d, x + 250, y + 38 + 368); // check
         for _ in 0..4 { settle(&mut d) }
         shot(&d.frame, &format!("lang-{code}-updates"));
+        click(&mut d, x + 60, y + 38 + 24 + 7 * 34);
+        settle(&mut d);
+        shot(&d.frame, &format!("lang-{code}-lock"));
         click(&mut d, 80, 10);
         settle(&mut d);
         d.key(Key::Esc);
@@ -333,6 +336,98 @@ fn login_and_lock() {
     settle(&mut d);
     assert!(d.front_rect().is_some(), "the calculator is still open");
     assert_damage_is_complete(&mut d, "unlocked");
+}
+
+/// Nobody touches the computer for a while.
+#[test]
+fn left_alone() {
+    let minutes = |d: &mut Desktop, n: u64| { d.last_input = Instant::now() - Duration::from_secs(n * 60); d.tick() };
+    let start = |settings: Settings| {
+        let mut d = Desktop::new(1280, 800, settings);
+        d.save_settings = false;
+        d.start(Fake::with(&[("budi", "Budi Santoso")]));
+        d
+    };
+    let lit = |d: &Desktop| d.frame.px.iter().filter(|p| **p & 0xffffff != 0).count();
+
+    // The clock comes up on the login screen too, and the key that ends it is not typed.
+    let mut d = start(Settings { idle: 5, ..Default::default() });
+    settle(&mut d);
+    let login = d.frame.px.clone();
+    minutes(&mut d, 4);
+    assert!(!d.resting() && d.wait() > 0);
+    minutes(&mut d, 5);
+    assert!(d.resting() && d.busy());
+    assert_eq!(d.render(), Some(d.frame.bounds()));
+    assert!(!d.busy() && d.render().is_none(), "painted once, then it sleeps");
+    assert!((100..20_000).contains(&lit(&d)), "a clock on black");
+    shot(&d.frame, "rest-clock");
+    d.key(Key::Char('x'));
+    settle(&mut d);
+    assert!(!d.resting());
+    assert_eq!(login.iter().zip(&d.frame.px).skip(1280 * 250).filter(|(a, b)| a != b).count(), 0, "nothing was typed into the password");
+
+    // With a user logged in. Going through the login screen would load the settings of whoever runs this test.
+    for (autolock, saver) in [(true, "clock"), (false, "clock"), (true, "off"), (false, "off"), (true, "none"), (false, "none")] {
+        let s = Settings::parse(&format!("idle_minutes=1\nautolock={}\nscreensaver={saver}\n", autolock as i32));
+        assert_eq!(Settings::parse(&s.serialize()), s);
+        let mut d = Desktop::new(1280, 800, s);
+        d.save_settings = false;
+        d.use_accounts(Fake::with(&[("budi", "Budi Santoso")]), "budi");
+        d.open(AppKind::Calc, None);
+        keys(&mut d, "12");
+        settle(&mut d);
+        click(&mut d, 27, 10); // a menu is open
+        settle(&mut d);
+        minutes(&mut d, 1);
+        let what = format!("lock {autolock}, saver {saver}");
+        assert_eq!((d.resting(), d.screen_off()), (saver != "none", saver == "off"), "{what}");
+        d.render();
+        if saver == "off" { assert_eq!((lit(&d), d.wait()), (0, -1), "{what}") }
+        if saver != "none" { d.button(true, false); d.button(false, false) }
+        settle(&mut d);
+        assert!(!d.resting());
+        assert_damage_is_complete(&mut d, &what);
+        // Only a locked screen has no menu bar: its clock is somewhere else and the wallpaper reaches the top.
+        assert_eq!(d.locked(), autolock, "{what}");
+        shot(&d.frame, &format!("rest-{saver}-{}", if autolock { "locked" } else { "open" }));
+        if autolock { keys(&mut d, "rahasia\n"); settle(&mut d); assert!(!d.locked(), "{what}") }
+        assert!(d.front_rect().is_some());
+    }
+
+    // Chosen in the settings: 5 minutes instead of 10, a dark screen, no lock.
+    let mut d = Desktop::new(1280, 800, Settings::default());
+    d.save_settings = false;
+    d.use_accounts(Fake::with(&[("budi", "Budi Santoso")]), "budi");
+    d.open(AppKind::Settings, None);
+    let (x, y) = d.front_origin().unwrap();
+    for (px, py) in [(60, 24 + 7 * 34), (224, 108), (408, 190), (214, 246)] { click(&mut d, x + px, y + 38 + py); settle(&mut d) }
+    shot(&d.frame, "rest-settings");
+    minutes(&mut d, 4);
+    assert!(!d.resting());
+    minutes(&mut d, 5);
+    assert_eq!((d.resting(), d.screen_off(), d.locked()), (true, true, false));
+
+    // Programs that go on writing do not keep the computer busy.
+    let mut d = Desktop::new(1280, 800, Settings { idle: 1, ..Default::default() });
+    d.save_settings = false;
+    d.open(AppKind::Monitor, None);
+    settle(&mut d);
+    minutes(&mut d, 1);
+    d.render();
+    d.redraw_all();
+    d.toast("x");
+    d.tick();
+    assert!(!d.busy());
+    // Another size of screen, meanwhile.
+    d.resize(800, 600);
+    d.tick();
+    d.render();
+    assert!((100..20_000).contains(&lit(&d)));
+    d.set_mods(Mods { shift: true, ..Default::default() });
+    assert!(!d.resting(), "Shift alone is enough");
+    settle(&mut d);
+    assert_damage_is_complete(&mut d, "back from another size");
 }
 
 /// Every page in every language and on small screens. The buttons check in a debug build that their text fits.

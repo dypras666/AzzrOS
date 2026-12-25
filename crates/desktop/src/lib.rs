@@ -13,6 +13,7 @@ pub mod lang;
 pub mod linux;
 pub mod mirror;
 pub mod sharing;
+pub mod saver;
 pub mod wallpaper;
 pub mod wire;
 pub mod wm;

@@ -1,5 +1,5 @@
 //! What a window's contents have to provide, and what they can ask of the desktop.
-use crate::gfx::*;
+use crate::{gfx::*, saver};
 pub use crate::lang::{tr, trf};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -74,10 +74,16 @@ pub trait App {
 }
 
 #[derive(Clone, PartialEq, Debug)]
-pub struct Settings { pub dark: bool, pub accent: usize, pub wallpaper: usize, pub utc_offset: i32, pub lang: usize }
+pub struct Settings {
+    pub dark: bool, pub accent: usize, pub wallpaper: usize, pub utc_offset: i32, pub lang: usize,
+    /// After so many minutes without input the screen saver starts, and the screen is locked if `autolock` is on.
+    pub idle: u32, pub autolock: bool, pub saver: saver::Kind,
+}
 
-impl Default for Settings { fn default() -> Self { Settings { dark: false, accent: 0, wallpaper: 0, utc_offset: 7, lang: 0 } } }
+impl Default for Settings { fn default() -> Self { Settings { dark: false, accent: 0, wallpaper: 0, utc_offset: 7, lang: 0, idle: 10, autolock: true, saver: saver::Kind::Clock } } }
 
+/// The choices for `Settings::idle`.
+pub const IDLE: [u32; 9] = [1, 2, 3, 5, 10, 15, 20, 30, 60];
 pub const ACCENTS: [Color; 6] = [0xff2f6fed, 0xff8b54d9, 0xffd9487d, 0xffe0692f, 0xff2f9e5b, 0xff6b7280];
 
 pub fn home() -> PathBuf { std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from) }
@@ -91,19 +97,23 @@ impl Settings {
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             if k.trim() == "language" { if let Some(i) = crate::lang::LANGS.iter().position(|l| l.0 == v.trim()) { s.lang = i } continue }
+            if k.trim() == "screensaver" { if let Some(x) = saver::KINDS.iter().find(|x| x.1 == v.trim()) { s.saver = x.0 } continue }
             let n: i32 = v.trim().parse().unwrap_or(-99);
             match k.trim() {
                 "dark" => s.dark = n == 1,
                 "accent" if (0..ACCENTS.len() as i32).contains(&n) => s.accent = n as usize,
                 "wallpaper" if (0..crate::wallpaper::NAMES.len() as i32).contains(&n) => s.wallpaper = n as usize,
                 "utc_offset" if (-12..=14).contains(&n) => s.utc_offset = n,
+                "idle_minutes" if IDLE.contains(&(n as u32)) => s.idle = n as u32,
+                "autolock" => s.autolock = n != 0,
                 _ => {}
             }
         }
         s
     }
     pub fn serialize(&self) -> String {
-        format!("dark={}\naccent={}\nwallpaper={}\nutc_offset={}\nlanguage={}\n", self.dark as i32, self.accent, self.wallpaper, self.utc_offset, crate::lang::LANGS[self.lang].0)
+        let saver = saver::KINDS.iter().find(|k| k.0 == self.saver).map_or("", |k| k.1);
+        format!("dark={}\naccent={}\nwallpaper={}\nutc_offset={}\nlanguage={}\nidle_minutes={}\nautolock={}\nscreensaver={saver}\n", self.dark as i32, self.accent, self.wallpaper, self.utc_offset, crate::lang::LANGS[self.lang].0, self.idle, self.autolock as i32)
     }
     pub fn save(&self) -> std::io::Result<()> { write_atomic(&Self::path(), self.serialize().as_bytes()) }
 }

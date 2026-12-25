@@ -1,4 +1,5 @@
 //! The languages of the interface. Text in the program is Indonesian and doubles as the key.
+use crate::app::{civil, now_secs};
 use std::cell::Cell;
 
 pub const LANGS: [(&str, &str); 6] = [("id", "Bahasa Indonesia"), ("en", "English"), ("ms", "Bahasa Melayu"), ("es", "Español"), ("fr", "Français"), ("de", "Deutsch")];
@@ -18,6 +19,11 @@ pub fn decimal() -> char { if matches!(lang(), 1 | 2) { '.' } else { ',' } }
 /// The mark between thousands.
 pub fn thousands() -> char { if decimal() == ',' { '.' } else { ',' } }
 pub fn time(h: u32, m: u32) -> String { format!("{h:02}{}{m:02}", if lang() == 0 { '.' } else { ':' }) }
+/// The time and the date, so many hours from UTC.
+pub fn now(utc_offset: i32) -> (String, String) {
+    let (_, mo, d, h, m, wd) = civil(now_secs() + utc_offset as i64 * 3600);
+    (time(h, m), format!("{} {} {}", day(wd as usize), d, month(mo as usize - 1)))
+}
 pub fn day(i: usize) -> &'static str {
     [["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["Ahd", "Isn", "Sel", "Rab", "Kha", "Jum", "Sab"],
      ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"], ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."], ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]][lang()][i % 7]
@@ -259,6 +265,15 @@ const TEXT: &[[&str; 6]] = &[
     ["Kata sandi baru", "New password", "Kata laluan baharu", "Contraseña nueva", "Nouveau mot de passe", "Neues Passwort"],
     ["Kata sandi sekarang", "Current password", "Kata laluan semasa", "Contraseña actual", "Mot de passe actuel", "Aktuelles Passwort"],
     ["Hapus juga semua berkasnya", "Delete all of its files too", "Padam juga semua failnya", "Eliminar también todos sus archivos", "Supprimer aussi tous ses fichiers", "Auch alle Dateien löschen"],
+    // Lock screen settings
+    ["Layar Kunci", "Lock Screen", "Skrin Kunci", "Pantalla de bloqueo", "Écran de verrouillage", "Sperrbildschirm"],
+    ["Bila tidak dipakai selama", "When not used for", "Apabila tidak digunakan selama", "Sin uso durante", "Après une inactivité de", "Bei Inaktivität nach"],
+    ["{} menit", "{} min", "{} minit", "{} min", "{} min", "{} Min."],
+    ["Screensaver", "Screen saver", "Penyelamat skrin", "Salvapantallas", "Économiseur d’écran", "Bildschirmschoner"],
+    ["Jam", "Clock", "Jam", "Reloj", "Horloge", "Uhr"],
+    ["Layar Mati", "Screen Off", "Skrin Mati", "Pantalla apagada", "Écran éteint", "Bildschirm aus"],
+    ["Tidak Ada", "None", "Tiada", "Ninguno", "Aucun", "Keiner"],
+    ["Kunci otomatis, lalu minta kata sandi", "Lock automatically and ask for the password", "Kunci secara automatik, kemudian minta kata laluan", "Bloquear automáticamente y pedir la contraseña", "Verrouiller automatiquement et demander le mot de passe", "Automatisch sperren und nach dem Passwort fragen"],
     ["Hanya admin yang boleh melakukan itu.", "Only administrators can do that.", "Hanya pentadbir boleh melakukannya.", "Solo un administrador puede hacer eso.", "Seul un administrateur peut faire cela.", "Das dürfen nur Administratoren."],
     // Other computers
     ["Layar Jauh", "Remote Screen", "Skrin Jauh", "Pantalla remota", "Écran distant", "Entfernter Bildschirm"],
@@ -307,7 +322,7 @@ const TEXT: &[[&str; 6]] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    const SOURCES: [&str; 17] = [include_str!("apps/network.rs"), include_str!("apps/remote.rs"), include_str!("apps/users.rs"), include_str!("gate.rs"), include_str!("app.rs"), include_str!("wm.rs"), include_str!("linux.rs"), include_str!("wallpaper.rs"), include_str!("apps/mod.rs"), include_str!("apps/files.rs"),
+    const SOURCES: [&str; 18] = [include_str!("saver.rs"), include_str!("apps/network.rs"), include_str!("apps/remote.rs"), include_str!("apps/users.rs"), include_str!("gate.rs"), include_str!("app.rs"), include_str!("wm.rs"), include_str!("linux.rs"), include_str!("wallpaper.rs"), include_str!("apps/mod.rs"), include_str!("apps/files.rs"),
         include_str!("apps/editor.rs"), include_str!("apps/calc.rs"), include_str!("apps/monitor.rs"), include_str!("apps/settings.rs"), include_str!("apps/about.rs"), include_str!("apps/terminal.rs"), include_str!("apps/update.rs")];
     #[test] fn every_text_is_translated() {
         for s in SOURCES { for f in ["tr(\"", "trf(\""] { for p in s.split(f).skip(1) {
