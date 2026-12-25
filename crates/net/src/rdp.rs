@@ -30,8 +30,8 @@ impl Read for Sock {
 impl Write for Sock { fn write(&mut self, b: &[u8]) -> io::Result<usize> { self.s.write(b) } fn flush(&mut self) -> io::Result<()> { self.s.flush() } }
 type Tls = rustls::StreamOwned<rustls::ClientConnection, Sock>;
 
-/// Windows computers sign their own certificates, so no authority can vouch for them. The first one seen
-/// is remembered instead, and a different one later is reported.
+/// Windows computers sign their own certificates, so no authority can vouch for them.
+/// `desktop::known` compares them with the ones seen before instead.
 #[derive(Debug)]
 struct AnyCertificate(Arc<rustls::crypto::CryptoProvider>);
 impl ServerCertVerifier for AnyCertificate {
@@ -60,26 +60,6 @@ fn public_key(cert: &[u8]) -> Option<&[u8]> {
     let (_, info, _) = element(rest)?;
     let (tag, bits, _) = element(element(info)?.2)?;
     (tag == 3 && bits.first() == Some(&0)).then(|| &bits[1..])
-}
-
-/// Compares the certificate with the one from last time. Lines are "host fingerprint".
-fn check_identity(file: &str, host: &str, cert: &[u8]) -> Res<()> {
-    let print: String = Sha256::digest(cert).iter().map(|b| format!("{b:02x}")).collect();
-    let known = std::fs::read_to_string(file).unwrap_or_default();
-    match known.lines().filter_map(|l| l.rsplit_once(' ')).find(|(h, _)| *h == host) {
-        Some((_, p)) if p == print => Ok(()),
-        Some(_) => Err(Failure(Reason::NewIdentity, host.into())),
-        None => {
-            // Not being able to remember it is no reason to refuse.
-            if let Err(e) = desktop::app::write_atomic(std::path::Path::new(file), format!("{known}{host} {print}\n").as_bytes()) { eprintln!("rdp: {file}: {e}") }
-            Ok(())
-        }
-    }
-}
-pub fn forget_identity(file: &str, host: &str) -> io::Result<()> {
-    let known = std::fs::read_to_string(file)?;
-    let left: String = known.lines().filter(|l| l.rsplit_once(' ').is_none_or(|(h, _)| h != host)).map(|l| format!("{l}\n")).collect();
-    desktop::app::write_atomic(std::path::Path::new(file), left.as_bytes())
 }
 
 /// Signing in with a password never needs to ask a third computer.
@@ -149,7 +129,8 @@ fn sign_in(s: &Start) -> Res<(ConnectionResult, Framed<Tls>)> {
     while tls.is_handshaking() { tls.complete_io(&mut sock).map_err(|e| Failure(Reason::Unsupported, format!("TLS: {e}")))?; }
     let cert = tls.peer_certificates().and_then(|c| c.first()).ok_or_else(|| odd("no certificate"))?.to_vec();
     // Before the password is used for anything.
-    check_identity(&s.known_hosts, &s.host, &cert)?;
+    let print: String = Sha256::digest(&cert).iter().map(|b| format!("{b:02x}")).collect();
+    if !desktop::known::check(&s.known_hosts, &s.host, &print) { return Err(Failure(Reason::NewIdentity, s.host.clone())) }
     let key = public_key(&cert).ok_or_else(|| odd("the certificate was not understood"))?.to_vec();
 
     let upgraded = ironrdp_blocking::mark_as_upgraded(upgrade, &mut c);
@@ -265,18 +246,6 @@ pub fn run(link: &mut Link, start: &Start) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn identities_are_remembered() {
-        let f = std::env::temp_dir().join(format!("azzros-known-{}", std::process::id()));
-        let f = f.to_str().unwrap();
-        let _ = std::fs::remove_file(f);
-        assert!(check_identity(f, "pc", b"one").is_ok() && check_identity(f, "other", b"two").is_ok());
-        assert!(check_identity(f, "pc", b"one").is_ok());
-        assert!(matches!(check_identity(f, "pc", b"two"), Err(Failure(Reason::NewIdentity, _))));
-        forget_identity(f, "pc").unwrap();
-        assert!(check_identity(f, "pc", b"two").is_ok() && check_identity(f, "other", b"two").is_ok());
-        std::fs::remove_file(f).unwrap();
-    }
     #[test]
     fn broken_certificates_do_no_harm() {
         for b in [&b""[..], b"\x30", b"\x30\x84\xff\xff\xff\xff", b"\x30\x03\x30\x01\xa0", b"\x30\x80"] { assert_eq!(public_key(b), None) }

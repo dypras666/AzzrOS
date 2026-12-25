@@ -1,5 +1,5 @@
 //! Screen output through DRM/KMS (or a plain framebuffer) and input through evdev.
-use crate::{app::*, gate::System, gfx::*, keys::{PLAIN, SHIFT}, wm::Desktop};
+use crate::{app::*, gate::System, gfx::*, icons, keys::{PLAIN, SHIFT}, wm::Desktop};
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
@@ -184,27 +184,6 @@ impl Screen {
     }
 }
 
-fn pointer_image() -> Canvas {
-    let mut c = Canvas::new(20, 26);
-    let pts = [(1.5, 1.5), (1.5, 19.0), (5.8, 15.2), (8.8, 22.0), (11.8, 20.7), (8.9, 14.0), (14.6, 13.6)];
-    let inside = |x: f32, y: f32| {
-        let mut r = false;
-        for i in 0..pts.len() { let (a, b): ((f32, f32), (f32, f32)) = (pts[i], pts[(i + 1) % pts.len()]); if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 { r = !r } }
-        r
-    };
-    let edge = |x: f32, y: f32| (0..pts.len()).map(|i| {
-        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-        (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
-    }).fold(f32::MAX, f32::min);
-    let b = c.bounds();
-    let sd = |x: f32, y: f32| if inside(x, y) { -edge(x, y) } else { edge(x, y) };
-    c.sdf(b, |x, y| sd(x, y) - 1.1, |_| 0xffffffff);
-    c.sdf(b, sd, |_| 0xff111318);
-    c
-}
-
 #[repr(C)] #[derive(Clone, Copy)]
 struct InputEvent { sec: i64, usec: i64, kind: u16, code: u16, value: i32 }
 
@@ -305,7 +284,7 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
     };
-    let cur = pointer_image();
+    let cur = icons::pointer();
     let (input, theirs) = UnixDatagram::pair()?;
     Command::new("/bin/amros").arg("inputd").stdin(OwnedFd::from(theirs)).spawn()?;
     let mut d = Desktop::new(screen.w, screen.h, sys.defaults());

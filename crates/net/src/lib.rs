@@ -7,6 +7,7 @@ pub mod resolve;
 pub mod rpc;
 pub mod smb;
 pub mod vnc;
+pub mod vncd;
 
 /// Text the way Windows writes it.
 pub fn utf16(s: &str) -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() }
