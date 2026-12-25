@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg"]
+members = ["crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite"]
 exclude = ["crates/loader", "upstream"]
 
 [profile.release]
