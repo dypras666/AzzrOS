@@ -1,6 +1,6 @@
 //! PID 1: bring the machine up, keep the services running, take it down cleanly.
 //! It must never panic or return: the kernel would stop with it.
-use crate::{disk, homes, kernel, modules, session, tools};
+use crate::{disk, homes, kernel, modules, session, smb, smbd, tools};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt;
@@ -62,6 +62,7 @@ pub fn run() -> ! {
     let mut add = |argv: &'static [&'static str], tty| services.push(Service { argv, tty, pid: 0, started: Instant::now(), wait: Duration::ZERO });
     if !cmdline.split_whitespace().any(|w| w == "amr.nodesktop") { add(&["desktop"], None) }
     add(&["netd"], None);
+    add(&["smbd"], None);
     // A shell on a serial port, for boards without a screen, when the boot options ask for one.
     if let Some(t) = cmdline.split_whitespace().filter_map(|w| w.strip_prefix("console=")).map(|t| t.split(',').next().unwrap_or(t)).rfind(|t| t.starts_with("ttyS") || t.starts_with("ttyAMA")) {
         add(&["login"], Some(format!("/dev/{t}")));
@@ -120,6 +121,9 @@ fn down(how: i32) -> ! {
         while t.elapsed() < Duration::from_secs(3) { if libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) < 0 { break } libc::usleep(20_000); }
         libc::kill(-1, libc::SIGKILL);
         libc::usleep(50_000);
+        // The kernel's file server holds on to the shared folder, and a network folder may never answer again.
+        smbd::stop();
+        for p in smb::mounted() { if let Ok(p) = std::ffi::CString::new(p) { libc::umount2(p.as_ptr(), libc::MNT_FORCE | libc::MNT_DETACH); } }
         libc::sync();
         for d in fs::read_dir("/home").into_iter().flatten().flatten() { if let Ok(p) = std::ffi::CString::new(d.path().into_os_string().into_encoded_bytes()) { libc::umount2(p.as_ptr(), 0); } }
         let p = c"/data";

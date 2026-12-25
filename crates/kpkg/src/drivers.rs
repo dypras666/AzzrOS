@@ -2,7 +2,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a virtual machine or a generic UEFI computer needs.
-const BASE: &[&str] = &["virtio_gpu", "virtio_blk", "virtio_net", "virtio_input", "virtio_scsi", "usbhid", "hid_generic", "nls_iso8859_1", "nls_ascii", "usb_storage", "uas", "nvme", "ahci", "rtc_pl031"];
+const BASE: &[&str] = &["virtio_gpu", "virtio_blk", "virtio_net", "virtio_input", "virtio_scsi", "usbhid", "hid_generic", "nls_iso8859_1", "nls_ascii", "usb_storage", "uas", "nvme", "ahci", "rtc_pl031",
+    // Windows file sharing in both directions, and the ciphers it asks for by name.
+    "cifs", "ksmbd", "cmac", "ccm", "gcm", "ghash_generic", "ghash_ce", "nls_utf8"];
 /// Drivers that single-board computers need as well: exact names, then name fragments.
 const BOARD: &[&str] = &["dw_mmc_pltfm", "sdhci_of_arasan", "sdhci_of_dwcmshc", "pwrseq_simple", "pwrseq_emmc", "dwc2", "dwc3", "dwc3_of_simple", "ehci_platform", "ohci_platform", "xhci_plat_hcd", "ahci_dwc", "phy_generic",
     "fixed", "gpio_regulator", "pwm_regulator", "fan53555", "display_connector", "simple_bridge", "dw_hdmi", "i2c_mv64xxx", "realtek", "motorcomm", "r8169", "r8152", "cdc_ether", "asix", "ax88179_178a", "smsc95xx", "lan78xx"];

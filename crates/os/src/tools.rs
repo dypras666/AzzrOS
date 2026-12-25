@@ -7,7 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const NAMES: &[&str] = &["sh", "ls", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "echo", "printf", "pwd", "grep", "head", "tail", "wc", "sort", "uniq", "find", "du", "df", "ps", "kill",
-    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "kernel", "reboot", "poweroff", "help",
+    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "smb", "kernel", "reboot", "poweroff", "help",
     "login", "id", "whoami", "passwd", "su", "sudo", "useradd", "userdel", "usermod", "chkpwd"];
 
 type R = Result<i32, String>;
@@ -38,6 +38,8 @@ pub fn run(name: &str, a: &[String]) -> i32 {
         "kernel" => crate::kernel::main(a),
         #[cfg(target_os = "linux")] "netd" => Ok(crate::net::run()),
         #[cfg(target_os = "linux")] "inputd" => desktop::linux::inputd().map(|_| 0).map_err(|e| e.to_string()),
+        #[cfg(target_os = "linux")] "smbd" => Ok(crate::smbd::run()),
+        #[cfg(target_os = "linux")] "smb" => crate::smb::run(a),
         _ => tool(name, a),
     };
     let _ = io::stdout().flush();

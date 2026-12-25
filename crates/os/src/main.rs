@@ -6,6 +6,8 @@
 #[cfg(target_os = "linux")] mod modules;
 #[cfg(target_os = "linux")] mod net;
 #[cfg(target_os = "linux")] mod session;
+#[cfg(target_os = "linux")] mod smb;
+#[cfg(target_os = "linux")] mod smbd;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))] mod dhcp;
 mod glob;
 mod http;

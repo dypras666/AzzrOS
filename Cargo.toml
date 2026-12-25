@@ -1,7 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/accounts", "crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg"]
-exclude = ["crates/loader", "upstream"]
+members = ["crates/accounts", "crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg", "crates/net"]
+exclude = ["crates/loader", "crates/zstub", "upstream"]
+
+[patch.crates-io]
+libz-sys = { path = "crates/zstub" }
 
 [profile.release]
 opt-level = "s"

@@ -1,0 +1,10 @@
+[package]
+name = "libz-sys"
+version = "1.1.99"
+edition = "2021"
+description = "Stands in for the C zlib that the RDP library's smart card support links to"
+
+[features]
+default = []
+libc = []
+stock-zlib = []
