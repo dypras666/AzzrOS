@@ -45,7 +45,7 @@ It is developed on a Mac with Apple silicon. On a computer without an ARM proces
 Everything else is in the [wiki](https://github.com/dypras666/SigerOS/wiki):
 
 - **Using it:** [desktop and shortcuts](https://github.com/dypras666/SigerOS/wiki/Desktop), [accounts](https://github.com/dypras666/SigerOS/wiki/Accounts), [other computers](https://github.com/dypras666/SigerOS/wiki/Other-Computers), [programs and the App Store](https://github.com/dypras666/SigerOS/wiki/Programs), [updates](https://github.com/dypras666/SigerOS/wiki/Updates), [limits](https://github.com/dypras666/SigerOS/wiki/Limits)
-- **Working on it:** [how it is built](https://github.com/dypras666/SigerOS/wiki/Architecture), [tests](https://github.com/dypras666/SigerOS/wiki/Testing), [publishing an update](https://github.com/dypras666/SigerOS/wiki/Publishing-Updates), [ARM boards](https://github.com/dypras666/SigerOS/wiki/ARM-Boards), [name and logo](https://github.com/dypras666/SigerOS/wiki/Name-and-Logo)
+- **Working on it:** [contributing](CONTRIBUTING.md), [how it is built](https://github.com/dypras666/SigerOS/wiki/Architecture), [tests](https://github.com/dypras666/SigerOS/wiki/Testing), [publishing an update](https://github.com/dypras666/SigerOS/wiki/Publishing-Updates), [ARM boards](https://github.com/dypras666/SigerOS/wiki/ARM-Boards), [name and logo](https://github.com/dypras666/SigerOS/wiki/Name-and-Logo)
 
 ## Licence
 

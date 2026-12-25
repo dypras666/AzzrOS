@@ -1,5 +1,6 @@
-# The unit tests, and a complete build of the image. The tests in virtual machines (tests/*.py) are not here: they need
-# hardware virtualisation, which GitHub's Macs do not offer, so they still have to be run by hand.
+# The unit tests, Clippy's analysis of the code, and a complete build of the image. The tests in virtual machines
+# (tests/*.py) are not here: they need hardware virtualisation, which GitHub's Macs do not offer, so they still have to be
+# run by hand.
 name: Tests
 
 on:
@@ -26,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --locked
 
   image:
     name: Image
