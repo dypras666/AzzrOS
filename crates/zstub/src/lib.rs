@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The RDP library compresses smart card certificates with the C zlib. This client never offers smart
 //! cards, and the C library would need a cross-compiler with a libc. So every call here just fails.
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]

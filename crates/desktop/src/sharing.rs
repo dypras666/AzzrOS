@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! What a user shows to others on the network, for as long as they are logged in.
 //! The desktop changes it; the servers, which run as root, read it and report back.
 use crate::app::{home, write_atomic};

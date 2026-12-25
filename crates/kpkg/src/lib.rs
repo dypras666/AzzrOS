@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Packages for updates, from Armbian (kernels) and from our own server (the system): proving they are genuine,
 //! unpacking them, and picking drivers. Used by the image builder and by the running system, so that both choose alike.
 pub mod deb;

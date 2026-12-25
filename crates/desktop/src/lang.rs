@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The languages of the interface. Text in the program is Indonesian and doubles as the key.
 use crate::app::{civil, now_secs};
 pub use kit::lang::*;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! What a window's contents have to provide, and what they can ask of the desktop.
 use crate::{gfx::*, saver};
 pub use crate::lang::{tr, trf};

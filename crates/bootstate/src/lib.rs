@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! What the boot program and the running system tell each other about updates.
 //!
 //! The file /boot/state on the data partition has two lines of fixed length: what to start, then what worked before

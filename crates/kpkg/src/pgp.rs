@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Just enough OpenPGP to check a clear-signed file against one RSA key.
 use num_bigint::BigUint;
 use sha2::{Digest, Sha256, Sha512};

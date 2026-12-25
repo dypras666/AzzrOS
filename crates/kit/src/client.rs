@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The program's side of [`proto`]: implement [`Program`] and hand it to [`run`].
 //! [`Connection`] is there for programs that would rather write their pixels themselves.
 use crate::{gfx::Canvas, lang, proto::*, ui::*};

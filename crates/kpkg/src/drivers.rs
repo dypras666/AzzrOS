@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Which drivers an image carries, and the archive they travel in.
 use std::collections::{BTreeMap, BTreeSet};
 

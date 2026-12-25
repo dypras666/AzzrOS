@@ -1,0 +1,4 @@
+These files were published by the Armbian project on its package server, https://apt.armbian.com, and are included here
+unchanged: the public key that its packages are signed with, and one signed list of packages. They came without a
+statement of a licence. SigerOS uses them only to check signatures, and claims no rights in them. The MIT licence of
+SigerOS does not cover them.

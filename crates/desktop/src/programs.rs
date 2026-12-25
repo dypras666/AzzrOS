@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Programs that were installed: what their `.desktop` files say about them, following freedesktop.org.
 //! Beyond the standard keys, `X-SigerOS-Size=960x600` gives the first size of the window, and
 //! `X-SigerOS-Extensions=abc;` names file types that have no MIME type listed here. Older programs say `X-AzzrOS-`.

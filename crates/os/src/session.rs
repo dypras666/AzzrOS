@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Who is at the computer: logging in, acting as somebody else, and managing accounts.
 use crate::homes;
 use accounts::{Error, Store, User};

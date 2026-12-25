@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
+# The copyright and licence of files that cannot say so themselves, see https://reuse.software. Source files say it in
+# their first lines.
+version = 1
+
+# Documents, pictures, and files that a program writes or reads.
+[[annotations]]
+path = ["*.md", "Cargo.lock", "crates/loader/Cargo.lock", "kernel.lock", "assets/brand/**", "docs/screenshots/**", "store/**", "update/**"]
+SPDX-FileCopyrightText = "2026 Kurniawan Adi Prasetyo (dypras666)"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "crates/kit/assets/Inter-*"
+SPDX-FileCopyrightText = "2016 The Inter Project Authors (https://github.com/rsms/inter)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "crates/kit/assets/JetBrainsMono-*"
+SPDX-FileCopyrightText = "2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "crates/kit/assets/AzzuraLampung-*"
+SPDX-FileCopyrightText = "2026 The Azzura Lampung Project Authors (https://github.com/dypras666/azzura-lampung)"
+SPDX-License-Identifier = "OFL-1.1"
+
+# Armbian's public key, and one list of packages signed with it. The tests check the signature, so nothing may change.
+[[annotations]]
+path = ["crates/kpkg/src/armbian.key", "crates/kpkg/tests/InRelease"]
+SPDX-FileCopyrightText = "The Armbian project (https://www.armbian.com)"
+SPDX-License-Identifier = "LicenseRef-Armbian-Published-Data"

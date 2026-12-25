@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Drives the desktop without a screen; set SHOTS=dir to keep pictures of it.
 use desktop::{app::*, wm::*};
 use std::time::{Duration, Instant};

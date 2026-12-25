@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! What is on the screen while nobody uses the computer: the time on black, or nothing at all.
 //!
 //! It is meant to cost nothing. The picture goes into the frame that is there anyway, in letters the lock screen has

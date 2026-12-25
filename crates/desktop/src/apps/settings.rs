@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 use super::update::Updates;
 use super::users::Users;
 use crate::{app::*, field::check_box, gfx::*, lang::LANGS, saver, wallpaper};

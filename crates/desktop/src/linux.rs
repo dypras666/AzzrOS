@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Screen output through DRM/KMS (or a plain framebuffer) and input through evdev.
 use crate::{app::*, gate::System, gfx::*, icons, keys::{PLAIN, SHIFT}, mirror::Mirror, sharing::PICTURE, splash::Opening, wm::Desktop};
 use std::collections::HashSet;

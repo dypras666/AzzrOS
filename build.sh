@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 # Build SigerOS. Usage: ./build.sh [vm|sbc] [kernel options]
 #        ./build.sh kernel [current|edge]   use the newest Armbian kernel from now on (writes kernel.lock)
 set -euo pipefail

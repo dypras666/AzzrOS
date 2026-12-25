@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Kernels from Armbian: finding the newest, and taking from its package what this computer needs.
 //! Installing one, and going back, is the business of update.rs.
 use crate::http;

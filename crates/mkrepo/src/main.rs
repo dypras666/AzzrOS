@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Publishes a version of the system: makes a Debian package of it and keeps a package index in the form apt uses.
 //! The result is a directory of plain files that any web server can offer. RSA itself is left to openssl.
 use kpkg::repo::{self, numbers, INDEX, KINDS, MONTHS, SYSTEM, SYSTEM_SUITE, VALID_DAYS};

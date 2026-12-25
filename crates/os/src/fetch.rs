@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Downloads that carry on where they stopped: after a lost connection, a stopped program, or a power cut.
 use crate::http;
 use kpkg::hex;

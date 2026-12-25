@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! PID 1: bring the machine up, keep the services running, take it down cleanly.
 //! It must never end: the kernel would panic. Should it fail all the same, it starts over in place (see `guard`).
 use crate::{disk, homes, modules, session, smb, smbd, tools, update};

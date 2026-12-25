@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The App Store's side of the system. The store's server offers a package repository in the format of Debian, signed
 //! with a key of its own. Programs are installed only when that signed list names exactly their contents, whether they
 //! are downloaded here or come as a file (see `dpkg`). The program with the window is a package like any other.

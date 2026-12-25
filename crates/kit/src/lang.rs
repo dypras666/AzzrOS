@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The languages of the interface, and how each writes numbers, times and dates.
 use std::cell::Cell;
 

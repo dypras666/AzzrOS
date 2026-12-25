@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! `update`: newer versions of the system and of the kernel, and the way back.
 //!
 //! Nothing that works is ever overwritten. The image's own files stay as they are; an update is put next to them on

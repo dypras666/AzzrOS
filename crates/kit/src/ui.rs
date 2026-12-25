@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! What windows and their contents have in common: input, menus, colours, and a few helpers.
 use crate::gfx::*;
 use std::cell::Cell;

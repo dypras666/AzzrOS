@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Everyone's files. They lie on the data partition, which is FAT and knows no owners. So the partition is closed to
 //! all but root, and each home is mounted from it with the owner's number put in place of root's.
 use accounts::User;

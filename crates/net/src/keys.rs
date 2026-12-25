@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Keys as each protocol names them: evdev codes here, X11 key symbols in VNC, scan codes in RDP.
 use desktop::keys::{PLAIN, SHIFT};
 

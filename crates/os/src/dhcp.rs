@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! DHCP messages, kept apart from the sockets so they can be tested anywhere.
 use std::net::Ipv4Addr;
 

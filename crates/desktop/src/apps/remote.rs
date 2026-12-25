@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! A window onto the screen of another computer. A program of its own does the talking; see `wire`.
 use crate::{app::*, gfx::*, known, wire::*};
 use std::collections::HashSet;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! A small interactive shell: pipes, redirection, && || ; &, quotes, variables, globs, history.
 use crate::{glob, tools};
 use std::fs::{File, OpenOptions};

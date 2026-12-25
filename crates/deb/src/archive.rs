@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Reads a package: an `ar` archive with a `control` and a `data` part, each a compressed `tar`.
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};

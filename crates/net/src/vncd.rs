@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Shows this computer's screen to VNC viewers, and lets them use it (RFB, RFC 6143).
 use crate::vnc::vnc_answer;
 use crate::keys;

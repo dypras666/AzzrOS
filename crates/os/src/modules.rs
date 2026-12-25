@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Loads kernel drivers for the hardware that is present.
 use crate::glob;
 use std::collections::{HashMap, HashSet};

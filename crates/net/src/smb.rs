@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Just enough of an SMB2 client to sign in and list the shared folders. The kernel does the rest once one is mounted.
 use crate::{ntlm, resolve, rpc, utf16};
 use hmac::{Hmac, KeyInit, Mac};

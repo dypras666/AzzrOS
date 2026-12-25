@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Writes the logo as files, from the same outlines that SigerOS draws: `cargo run -p brand --example pictures` in the root of the repository.
 use brand::{siger, Drawing, Pen, Shape, Splash, BLACK, BOTTOM, BRASS, GOLD, NAME, TOP};
 use std::{fmt::Write, fs, io::BufWriter};

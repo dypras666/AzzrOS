@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The `dpkg` command, with the options people know from Debian.
 use deb::{archive::{walk, Kind}, info, System};
 use std::path::{Path, PathBuf};

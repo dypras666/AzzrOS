@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Other computers, as seen from the desktop. `smb.sh` and a thread play their part.
 mod common;
 use common::*;

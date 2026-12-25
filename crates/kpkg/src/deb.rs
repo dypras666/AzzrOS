@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Reads a Debian package: an `ar` archive holding a compressed `tar`.
 use std::io::{self, Read};
 

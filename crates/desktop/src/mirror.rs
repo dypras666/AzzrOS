@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The desktop's picture in shared memory, for the program that shows this screen to other computers.
 //! The desktop only copies its picture there while somebody is watching.
 use crate::gfx::{rect, Canvas, Rect};

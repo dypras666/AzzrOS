@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 """Updates in a virtual machine, with everything that can go wrong on the way: a connection that breaks, a power cut,
 a version that makes the kernel panic, one whose desktop never comes up, a crash of PID 1.
   tests/update.py KERNELDIR [scenario...]     KERNELDIR: build/kernel-...

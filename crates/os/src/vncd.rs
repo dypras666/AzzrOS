@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Shows the screen of the user who is logged in, if they want that, to VNC viewers.
 //! This part runs as root to get at the input system; the part that talks to the network runs as the user.
 use crate::session;

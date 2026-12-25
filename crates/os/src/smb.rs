@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Shared folders of other computers: listing them, and mounting them under /net/USER.
 //! Everybody may do that for themselves, so this runs as root for its caller, who is not to be trusted.
 use crate::{disk, modules::Modules, session};

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Talking to other computers: Windows file sharing, and seeing and steering a screen from afar.
 pub mod keys;
 pub mod ntlm;

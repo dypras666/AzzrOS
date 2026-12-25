@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The SigerOS desktop: a software compositor, a window manager and its built-in applications.
 pub mod app;
 pub mod apps;

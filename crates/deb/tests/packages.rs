@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 use deb::{archive::*, *};
 use mkdeb::{Item, What};
 use std::fs;

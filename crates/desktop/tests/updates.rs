@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The updates page, against a stand-in for the `update` command. In a file of its own because it sets the environment.
 use desktop::{app::*, wm::*};
 use std::time::Duration;

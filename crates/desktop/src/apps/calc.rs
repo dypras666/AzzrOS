@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 use crate::{app::*, gfx::*, lang::{decimal, lang, thousands}};
 
 /// `expr` and `result` are kept without thousands marks: those are only added when drawing.

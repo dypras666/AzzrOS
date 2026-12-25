@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The program behind a window that shows another computer. The desktop starts it with a socket as standard input.
 use crate::{rdp, vnc};
 use desktop::wire::{Ask, Reason, Start, Tell};

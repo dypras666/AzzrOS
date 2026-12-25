@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Other computers: opening their folders and screens, and letting them use this one.
 use super::{remote::Remote, settings::addresses};
 use crate::{app::*, field::*, gfx::*, icons, job::*, sharing::*, wire::Start};

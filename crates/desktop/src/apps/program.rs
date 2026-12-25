@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! A window whose contents are drawn by another process. What is said between the two is in `kit::proto`.
 use crate::{app::*, gfx::*, lang, programs::Program};
 use kit::proto::*;

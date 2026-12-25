@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Finds the data partition, prepares it on the first start, and mounts it.
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};

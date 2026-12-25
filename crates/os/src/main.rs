@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! One static program that is the whole of userland: started as PID 1 it is init, and otherwise
 //! the name it was called by picks a tool.
 #[cfg(target_os = "linux")] mod disk;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Puts the kernel, drivers, userland and boot program together into a disk image.
 use kpkg::drivers::{Cpio, Tree};
 use std::collections::BTreeSet;

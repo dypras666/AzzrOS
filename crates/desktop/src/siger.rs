@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The siger, the golden crown of Lampung, wherever the desktop shows it: as the mark of the system, worn by dialogs, and
 //! as a measure of progress, for its points can light up group by group from the middle outwards.
 use crate::{app::theme, gfx::*};

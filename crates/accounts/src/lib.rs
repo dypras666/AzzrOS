@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! People and groups, kept in the usual files: passwd, group and shadow.
 //!
 //! /etc lives in memory, so a second copy on the data partition outlives a restart. Only root can write either.

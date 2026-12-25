@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The remote calls that list shared folders: DCE/RPC with the "srvsvc" interface, both ends of it.
 use crate::{from_utf16, utf16};
 

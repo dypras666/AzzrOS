@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The start-up picture: the name, and a siger whose points light up while the system is loaded.
 //! On a computer without a graphical screen there is only the name, as text.
 use alloc::vec::Vec;

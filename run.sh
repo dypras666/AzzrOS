@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 # Start the image in QEMU, on a copy that keeps its files between runs. Usage: ./run.sh [--reset]
 #        ./run.sh --install FILE.deb...   add programs; they are installed when it starts
 set -euo pipefail

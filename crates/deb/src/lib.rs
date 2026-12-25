@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Installs Debian packages. The system's own files live in memory and are new at every start, so an
 //! installed package is kept whole in `/data/packages` and unpacked again each time (see `restore`).
 //! Files of [`LARGE`] bytes and more stay on the disk, in `/data/packages/<name>.d`, with a link to them where

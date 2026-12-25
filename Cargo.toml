@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 [workspace]
 resolver = "2"
 members = ["crates/accounts", "crates/brand", "crates/desktop", "crates/os", "crates/mkimage", "crates/gptlite", "crates/kpkg", "crates/bootstate", "crates/mkrepo", "crates/net", "crates/kit", "crates/deb", "crates/mkdeb"]

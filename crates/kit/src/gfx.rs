@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Software canvas. Pixels are premultiplied ARGB; colours passed in are straight ARGB.
 use std::cell::RefCell;
 use std::collections::HashMap;

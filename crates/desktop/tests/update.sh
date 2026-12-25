@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 # Stands in for the system's `update` command. A test that sets AMR_UPDATE_RUN decides with files there what it says.
 r=$AMR_UPDATE_RUN
 [ -n "$r" ] && echo "$*" >> "$r/calls"

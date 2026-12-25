@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 # The TLS library has some C in it. It needs no libc, and clang only looks for one when it knows about musl.
 [env]
 CC_aarch64_unknown_linux_musl = "clang"

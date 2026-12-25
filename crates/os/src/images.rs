@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Programs that are too large to be unpacked into memory bring their files as one squashfs image,
 //! `/usr/lib/<package>/<name>.squashfs`, which is mounted on `/usr/lib/<package>/<name>`. Only what is used is then
 //! read, and it leaves memory again when something else needs the room.

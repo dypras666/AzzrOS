@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Installs a package that was opened, and lists the installed ones so that they can be removed.
 //! It has no rights of its own: `dpkg` does the work, and lets in only what the App Store has approved.
 use crate::{app::*, gate, gfx::*, icons, programs, siger};

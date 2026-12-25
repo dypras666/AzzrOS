@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Shows and steers a Windows computer over RDP. The protocol itself comes from the IronRDP libraries.
 use crate::remote::{connect, odd, wait, Failure, Link, Res};
 use crate::{keys, split_user};

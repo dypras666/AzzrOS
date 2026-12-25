@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Windows of other processes: this test program starts itself once more as the program behind the window.
 use desktop::{app::*, gfx::*, wm::Desktop};
 use kit::{client::{self, Program}, proto::{self, FromProgram, Message}};

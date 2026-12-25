@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 """Boot build/sigeros-test.img in QEMU and use it: wizard, accounts, serial shell, mouse, keyboard, disk, network, sharing.
 That image is the normal one plus a serial console:
   ./build.sh vm "loglevel=4 console=tty0 console=ttyAMA0 panic=10" && mv build/sigeros-vm.img build/sigeros-test.img

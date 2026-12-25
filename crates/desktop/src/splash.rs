@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The start-up picture, taken over from the boot program and kept until the desktop is there to see.
 use crate::gfx::*;
 

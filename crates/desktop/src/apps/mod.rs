@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 pub mod calc; mod about; mod editor; pub mod files; mod monitor; mod network; mod packages; mod program; pub mod remote; mod settings; pub mod terminal; pub mod update; pub mod users;
 use crate::app::*;
 use std::path::PathBuf;

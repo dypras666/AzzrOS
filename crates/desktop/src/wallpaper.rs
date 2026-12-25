@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Wallpapers are drawn, not stored: they cost no space and fit every screen.
 use crate::gfx::*;
 

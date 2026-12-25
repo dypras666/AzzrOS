@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Connects to a remote screen, types a line, and leaves the picture in a file:
 //! `remote rdp|vnc HOST[:PORT] USER PICTURE.ppm SECONDS [TEXT]`, with the password on standard input.
 use desktop::wire::{Ask, Start, Tell};

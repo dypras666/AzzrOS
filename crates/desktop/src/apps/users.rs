@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The "Users" page of the settings: who has an account, and adding, changing and removing them.
 //! It has no rights of its own. The usual commands do the work, through sudo, with the password typed here.
 use crate::{app::*, field::*, gate::explain, gfx::*};

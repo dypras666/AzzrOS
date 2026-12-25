@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Lets Windows and macOS open the shared folder. The kernel's ksmbd does the work; it asks this program
 //! over a generic netlink socket who may sign in and what is shared.
 use crate::{session, smb};

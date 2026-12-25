@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The window that installs and removes programs. A script stands in for `dpkg`, which decides what may be installed.
 mod common;
 use common::*;

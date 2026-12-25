@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Windows, menu bar, dock, launcher, and the compositor that puts them on screen.
 use crate::{app::*, apps, gate::{explain, Gate, Out, System, TABIK_PUN}, gfx::*, icons, lang, programs, saver::{Kind, Saver}, siger, wallpaper};
 use std::path::PathBuf;

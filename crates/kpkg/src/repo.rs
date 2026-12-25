@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Package indexes in the format of Debian: Armbian's, and ours in the same form.
 use crate::{hex, pgp};
 use sha2::{Digest, Sha256};

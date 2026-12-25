@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The command-line tools. Each takes its arguments and returns an exit code.
 use crate::sh::Shell;
 use desktop::app::{civil, human, now_secs};

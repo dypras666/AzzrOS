@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The SigerOS mark and name, and the start-up picture made of them.
 //!
 //! The boot program and the desktop both draw from here, so the picture does not change when one takes over from the other.

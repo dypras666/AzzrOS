@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Just enough GPT to make an image and to grow its last partition later.
 pub const SECTOR: u64 = 512;
 pub const ENTRIES: u64 = 32; // sectors taken by the 128 partition entries

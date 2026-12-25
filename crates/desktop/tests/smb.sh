@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 # Stands in for `smb`: a computer called "pc" with one user, whose password is "rahasia".
 read -r password
 host=${2#//}

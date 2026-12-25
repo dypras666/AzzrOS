@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Proves a password to a Windows-style server without sending it: NTLMv2, wrapped in SPNEGO.
 use crate::{split_user, utf16};
 use hmac::{Hmac, KeyInit, Mac};

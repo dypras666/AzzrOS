@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Keeps wired interfaces up and addressed, and the clock right.
 use crate::dhcp;
 use std::collections::HashMap;

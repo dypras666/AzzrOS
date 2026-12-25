@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Builds a Debian package: an `ar` archive of `debian-binary`, `control.tar.gz` and `data.tar.gz`.
 use std::collections::BTreeSet;
 

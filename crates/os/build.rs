@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The RDP library's smart card support asks the linker for libdl. With musl all of that is in libc, and Rust's
 //! copy of musl lacks the empty library that musl itself installs for this case.
 fn main() {

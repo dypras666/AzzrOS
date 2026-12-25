@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! What stands in front of the desktop: the wizard of the first start, the login screen and the lock.
 //!
 //! All three are one flat column along the left edge of the screen. There is no blur, shadow or animation in it, and

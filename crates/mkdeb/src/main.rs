@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! mkdeb CONTROL OUT.deb PATH=SOURCE[:MODE]... PATH-\>TARGET...
 //! For example: mkdeb control lembar_0.1.0_arm64.deb usr/bin/lembar=target/lembar:755 usr/share/doc/lembar/copyright=LICENSE
 use mkdeb::{Item, What};

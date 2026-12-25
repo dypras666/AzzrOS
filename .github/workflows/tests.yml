@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 # The unit tests, Clippy's analysis of the code, and a complete build of the image. The tests in virtual machines
 # (tests/*.py) are not here: they need hardware virtualisation, which GitHub's Macs do not offer, so they still have to be
 # run by hand.

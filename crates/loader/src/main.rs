@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! UEFI boot program: unpacks the kernel, hands it the initrd and its options, and starts it.
 #![no_std]
 #![no_main]

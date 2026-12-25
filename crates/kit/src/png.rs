@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Reads the PNG pictures that programs bring as their icons.
 use crate::gfx::Canvas;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Computers visited before. Windows signs its own certificates, so no authority can vouch for them:
 //! the first one seen is remembered instead, and a different one later is reported. Lines are "host fingerprint".
 use crate::app::{home, write_atomic};

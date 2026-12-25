@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 /// Shell-style matching: `*`, `?`, `[a-z]`, `[!a-z]`.
 pub fn matches(pat: &[u8], s: &[u8]) -> bool {
     let (mut p, mut i, mut star) = (0, 0, None);

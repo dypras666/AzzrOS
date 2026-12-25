@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 # Looks for published vulnerabilities in the libraries of both lock files, in the RustSec advisory database.
 # New ones are found without any change here, so it also runs every week. A vulnerability makes it fail. Notices about
 # libraries that are unmaintained or have unsound functions are only listed.

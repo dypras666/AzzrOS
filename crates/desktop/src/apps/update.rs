@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! The "Pembaruan" page of Settings: versions of the system and the kernel.
 //!
 //! The `update` command does all the work. Installing happens in a process of its own that reports to a file, so it

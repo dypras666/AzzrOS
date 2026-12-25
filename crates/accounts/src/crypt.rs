@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Password hashes in the "$6$" format (SHA-512 crypt), as other Linux systems keep them in /etc/shadow.
 use sha2::{Digest, Sha512};
 

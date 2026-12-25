@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! What the desktop and the program that talks to a remote computer say to each other over a socket.
 //! They are separate programs, so that a broken answer from the network cannot take the desktop down.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Shows and steers a screen over VNC (RFB, RFC 6143), including the login that macOS adds to it.
 use crate::keys;
 use crate::remote::{connect, odd, wait, Failure, Link, Res};

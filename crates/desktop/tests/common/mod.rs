@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Driving the desktop without a screen; set SHOTS=dir to keep pictures of it.
 #![allow(dead_code)]
 use desktop::{app::*, gfx::Canvas, wm::*};

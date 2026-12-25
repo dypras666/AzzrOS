@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! What a program needs to have a window on the SigerOS desktop: a canvas with fonts, the look of the
 //! interface, and the connection to the desktop. The desktop itself is built on the first two.
 //!

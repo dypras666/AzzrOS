@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Work done beside the desktop, which must never wait for a disk or for another computer.
 use std::io::Write;
 use std::os::fd::AsRawFd;

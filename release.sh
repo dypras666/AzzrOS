@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+# SPDX-License-Identifier: MIT
+
 # Publish the version in Cargo.toml as an update. The result, build/repo, goes on any web server that answers plain
 # http (contents are protected by a signature, not by the connection).
 #   ./release.sh init http://server/path        once: makes the signing key and remembers the address

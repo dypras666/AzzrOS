@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Kurniawan Adi Prasetyo (dypras666)
+// SPDX-License-Identifier: MIT
+
 //! Application icons, drawn at the exact size they are shown at.
 use crate::{app::AppKind, gfx::*};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
