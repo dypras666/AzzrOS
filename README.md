@@ -103,5 +103,5 @@ python3 tests/vm.py dir kernel  # kernel update, fallback and rollback; download
 
 ## Licence
 
-The kernel is GPL-2.0; if you pass an image on, pass on its source too. The Inter and JetBrains Mono fonts are under the OFL (`assets/`).
+The kernel is GPL-2.0; if you pass an image on, pass on its source too. The Inter, JetBrains Mono and Azzura Lampung fonts are under the OFL (`assets/`).
 Icons, logo and wallpapers were made for this project. It contains no Apple assets and no Armbian logo.
