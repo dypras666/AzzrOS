@@ -5,8 +5,8 @@ A small desktop operating system for ARM64 computers. The kernel is Armbian's; e
 | Part | What it is | Where |
 |---|---|---|
 | Boot program | UEFI, unpacks the kernel, falls back if an update fails | `crates/loader`, `crates/bootstate` |
-| System | init, drivers, network, accounts, shell and 59 tools in one static program | `crates/os` |
-| Desktop | Compositor, dock, menu bar, search, 9 programs. No X11, Wayland or GTK | `crates/desktop` |
+| System | init, drivers, network, accounts, shell and 60 tools in one static program | `crates/os` |
+| Desktop | Compositor, dock, menu bar, search, 10 programs. No X11, Wayland or GTK | `crates/desktop` |
 | Program windows | What a program from a package draws with, and how it talks to the desktop | `crates/kit` |
 | Program packages | Reading, installing and making `.deb` files | `crates/deb`, `crates/mkdeb` |
 | Accounts | Users, passwords and groups in the usual Linux files | `crates/accounts` |
@@ -101,22 +101,26 @@ Indonesian (the default), English, Malay, Spanish, French and German, under Sett
 Translations live in `crates/desktop/src/lang.rs`. The tests fail when a text is missing, has a letter the fonts lack, or does not fit its button.
 The fonts hold Latin letters only, so Arabic, Chinese and the like would need another font first.
 
-## Programs from packages
+## Programs and the App Store
 
-Every program has a repository of its own and comes as a Debian package (`.deb`, `arm64`). Open the file in the file manager, or use the terminal:
+Programs are `.deb` packages, and all of them come through the App Store: `dpkg` refuses a package that is not on the store's signed list. The App Store itself is in the dock; the terminal can do the same:
 
 ```bash
-sudo dpkg -i FILE.deb    # install or update; -r NAME removes
-dpkg -l                  # list; -L NAME shows the files of a package
+store                      # what there is
+store install PROGRAM      # with whatever it needs; also: update [PROGRAM...], refresh
+dpkg -l                    # what is installed; dpkg -r PROGRAM removes one
+app-store submit FILE.deb  # send in your own program; for now, all that pass the checks are approved at once
 ```
 
-Installing and removing asks for the password of an administrator, because packages are not signed. Programs run as whoever started them.
-
-Packages are kept in `/data/packages` and unpacked at every start, so a new system image does not remove them. Files of 4 MB and more stay on the disk; users see them, to read only, under `/run/packages`.
-
-From this computer, with the virtual machine switched off: `./run.sh --install FILE.deb`.
+Only administrators can install and remove. To try out your own package before submitting it: `sudo dpkg -i --force-bad-verify FILE.deb`, or `./run.sh --install FILE.deb` for the computer in QEMU.
 
 A program is one static executable, a `.desktop` file in `/usr/share/applications` and a PNG icon in `/usr/share/icons/hicolor/256x256/apps`. Its package needs `Depends: azzros (>= 0.1.0)`. `crates/mkdeb` makes the package. Lembar, the spreadsheet, is an example.
+
+The window, the server and how to submit are described in the App Store's own repository, `../azzros-store`. In this one:
+
+- `store/key.asc` is the key the list has to be signed with, and `store/source` the address of the server. **It is still the address of the development computer as QEMU sees it**, and has to change once the server has a place of its own. `sudo store source ADDRESS` changes it on one computer.
+- Packages in `build/programs` are built into the image and installed at the first start. Without the App Store's package there (`azzros-store/package.sh` makes it), the image has only the `store` command.
+- Installed programs are kept in `/data/packages` and unpacked into memory at each start, so a new system image does not remove them. Files of 4 MB and more stay on the disk; users see them, to read only, under `/run/packages`.
 
 ## Updates
 
@@ -171,7 +175,7 @@ The first start stretches the data partition to the end of the disk and formats 
 
 ## Limits
 
-- Ordinary Linux programs (Firefox, LibreOffice, `apt` packages) do not run: there is no glibc, X11, Wayland or package manager.
+- Ordinary Linux programs (Firefox, LibreOffice, `apt` packages) do not run: there is no glibc, X11 or Wayland. Packages have to be made for AzzrOS.
 - No Wi-Fi, sound, Bluetooth, GPU acceleration or HTTPS yet. Network is wired, IPv4 only.
 - One person at a time: logging out closes that person's programs. The shared screen is the same one that is in front of the computer.
 - US keyboard layout only. The shell has no `if`, `for` or `$(...)` yet.

@@ -317,7 +317,9 @@ const TEXT: &[[&str; 6]] = &[
     ["Sedang memasang…", "Installing…", "Sedang memasang…", "Instalando…", "Installation…", "Wird installiert…"],
     ["Perbarui", "Update", "Kemas kini", "Actualizar", "Mettre à jour", "Aktualisieren"],
     ["Belum ada program tambahan.", "No programs have been added yet.", "Belum ada program tambahan.", "Aún no hay programas añadidos.", "Aucun programme ajouté pour l’instant.", "Noch keine Programme hinzugefügt."],
-    ["Buka berkas .deb dari Berkas untuk memasangnya.", "Open a .deb file from Files to install it.", "Buka fail .deb daripada Fail untuk memasangnya.", "Abre un archivo .deb desde Archivos para instalarlo.", "Ouvrez un fichier .deb depuis Fichiers pour l’installer.", "Zum Installieren eine .deb-Datei in Dateien öffnen."],
+    ["Program baru ada di App Store.", "New programs are in the App Store.", "Program baharu ada di App Store.", "Hay programas nuevos en la App Store.", "Les nouveaux programmes sont dans l’App Store.", "Neue Programme gibt es im App Store."],
+    ["Program ini belum ada di App Store. Semua program harus dikirim ke sana dulu.", "This program is not in the App Store yet. Every program has to be submitted there first.", "Program ini belum ada di App Store. Semua program mesti dihantar ke sana dahulu.", "Este programa aún no está en la App Store. Antes hay que enviarlo allí.", "Ce programme n’est pas encore dans l’App Store. Il faut d’abord l’y envoyer.", "Dieses Programm ist noch nicht im App Store. Es muss zuerst dort eingereicht werden."],
+    ["Kirim", "Submit", "Hantar", "Enviar", "Envoyer", "Einreichen"],
 ];
 
 #[cfg(test)]

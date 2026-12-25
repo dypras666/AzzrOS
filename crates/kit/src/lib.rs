@@ -6,5 +6,6 @@
 pub mod client;
 pub mod gfx;
 pub mod lang;
+pub mod png;
 pub mod proto;
 pub mod ui;

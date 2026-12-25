@@ -107,6 +107,7 @@ pub fn run() -> ! {
     // After the accounts, whose files no package can then replace, and before the desktop looks for programs.
     if std::env::var_os("AMR_VOLATILE").is_none() && !mounted(homes::PROGRAMS) { if let Err(e) = homes::show_programs(&crate::dpkg::system().store()) { say(&format!("programs: {e}")) } }
     for (f, e) in crate::dpkg::system().restore() { say(&format!("{f}: {e}")) }
+    for (f, e) in crate::store::Store::system().restore() { say(&format!("store: {f}: {e}")) }
     update::at_boot();
     TRIAL.store(update::on_trial(), Relaxed);
     let screen = update::needs_screen();

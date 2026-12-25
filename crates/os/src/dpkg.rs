@@ -1,9 +1,14 @@
 //! The `dpkg` command, with the options people know from Debian.
 use deb::{archive::{walk, Kind}, info, System};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+/// Where the system's files are. Only on other systems, where this is built for testing, can it be somewhere else.
+pub fn root() -> PathBuf {
+    #[cfg(not(target_os = "linux"))] if let Some(r) = std::env::var_os("AZZROS_ROOT") { return r.into() }
+    "/".into()
+}
 pub fn system() -> System {
-    let s = System::new("/", env!("CARGO_PKG_VERSION"));
+    let s = System::new(root(), env!("CARGO_PKG_VERSION"));
     #[cfg(target_os = "linux")] if Path::new(crate::homes::PROGRAMS).is_dir() { return System { shown: Some(crate::homes::PROGRAMS.into()), ..s } }
     s
 }
@@ -16,7 +21,29 @@ const USAGE: &str = "usage: dpkg -i FILE.deb...    install or update
        dpkg -S PATH           say which package a file belongs to
        dpkg -I FILE.deb       describe a package file
        dpkg -c FILE.deb       list its contents
-Installing and removing needs sudo. With --force-depends, missing dependencies are ignored.";
+With --force-depends, missing dependencies are ignored. Packages have to come through the App Store;
+--force-bad-verify installs others, for people who develop programs, and needs sudo.";
+
+/// Commands that need root's rights.
+pub fn changes(a: &[String]) -> bool { a.iter().find(|x| !x.starts_with("--force-")).is_some_and(|x| matches!(x.as_str(), "-i" | "--install" | "-r" | "--remove" | "-P" | "--purge")) }
+
+/// Held while packages change, so that two commands at once do not undo each other's work.
+pub fn lock() -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let f = std::fs::File::create(root().join("run/azzros-packages.lock")).ok()?;
+    unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) };
+    Some(f)
+}
+
+/// Whether root is at work, and not an administrator who was let in without a password.
+fn is_root() -> bool {
+    #[cfg(target_os = "linux")] { crate::session::caller() == 0 }
+    #[cfg(not(target_os = "linux"))] { unsafe { libc::geteuid() == 0 } }
+}
+fn open(p: &Path) -> std::io::Result<std::fs::File> {
+    #[cfg(target_os = "linux")] { crate::session::open_for_caller(p) }
+    #[cfg(not(target_os = "linux"))] { std::fs::File::open(p) }
+}
 
 pub fn main(a: &[String]) -> Result<i32, String> {
     let force = a.iter().any(|x| x == "--force-depends" || x == "--force-all");
@@ -24,17 +51,25 @@ pub fn main(a: &[String]) -> Result<i32, String> {
     let Some(what) = rest.next() else { return Err(USAGE.into()) };
     let names: Vec<&str> = rest.collect();
     let s = system();
-    #[cfg(target_os = "linux")] if matches!(what, "-i" | "--install" | "-r" | "--remove" | "-P" | "--purge") && unsafe { libc::geteuid() } != 0 { return Err(format!("this needs an administrator: sudo dpkg {what} …")) }
+    let _lock = changes(a).then(lock);
+    let any = a.iter().any(|x| x == "--force-bad-verify" || x == "--force-all");
+    if any && !is_root() { return Err("--force-bad-verify needs sudo".into()) }
     let need = || if names.is_empty() { Err(USAGE.to_string()) } else { Ok(&names) };
     let mut bad = 0;
     let mut fail = |n: &str, e: String| { eprintln!("dpkg: {n}: {e}"); bad = 1 };
     match what {
         "-i" | "--install" => for f in need()? {
-            let old = info(Path::new(f)).ok().and_then(|(c, _)| s.find(c.name()));
-            match s.install(Path::new(f), force) {
+            let from = if any { PathBuf::from(f) } else {
+                match open(Path::new(f)).map_err(|e| e.to_string()).and_then(|r| crate::store::Store::system().admit(r)) { Ok(p) => p, Err(e) => { fail(f, e); continue } }
+            };
+            let old = info(&from).ok().and_then(|(c, _)| s.find(c.name()));
+            let scripts = info(&from).is_ok_and(|i| i.1);
+            let r = s.install(&from, force);
+            if !any { let _ = std::fs::remove_file(&from); }
+            match r {
                 Ok(c) => {
                     match old { Some(o) => println!("{} {} replaced by {}", c.name(), o.version(), c.version()), None => println!("{} {} installed", c.name(), c.version()) }
-                    if info(Path::new(f)).is_ok_and(|i| i.1) { println!("note: the scripts in this package were not run") }
+                    if scripts { println!("note: the scripts in this package were not run") }
                     if std::env::var_os("AMR_VOLATILE").is_some() { println!("note: there is no data partition, so it is gone after a restart") }
                 }
                 Err(e) => fail(f, e.to_string()),
@@ -62,4 +97,13 @@ pub fn main(a: &[String]) -> Result<i32, String> {
         _ => return Err(USAGE.into()),
     }
     Ok(bad)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test] fn only_the_first_word_decides_whether_root_is_needed() {
+        let c = |s: &str| super::changes(&s.split(' ').map(String::from).collect::<Vec<_>>());
+        for s in ["-i a.deb", "--force-bad-verify -i a.deb", "-r a", "--purge a"] { assert!(c(s), "{s}") }
+        for s in ["-c a.deb -i", "-I a.deb --remove", "-l", "--force-all"] { assert!(!c(s), "{s}") }
+    }
 }

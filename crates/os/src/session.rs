@@ -15,19 +15,54 @@ use std::time::Duration;
 type R = Result<i32, String>;
 
 /// Tools that keep root's rights when somebody else starts them. Each decides for itself what its caller may do.
-const TRUSTED: [&str; 9] = ["sudo", "su", "passwd", "chkpwd", "poweroff", "reboot", "update", "kernel", "smb"];
+const TRUSTED: [&str; 11] = ["sudo", "su", "passwd", "chkpwd", "poweroff", "reboot", "update", "kernel", "smb", "dpkg", "store"];
+/// Those of them that have nothing to decide: anybody but an administrator uses them with their own rights only.
+const ADMIN: [&str; 2] = ["dpkg", "store"];
 static CALLER: AtomicU32 = AtomicU32::new(0);
 pub fn caller() -> u32 { CALLER.load(Ordering::Relaxed) }
 /// Whether whoever started this tool may change the system.
 pub fn may_administer() -> bool { let s = Store::system(); caller() == 0 || s.by_uid(caller()).is_some_and(|u| s.is_admin(&u.name)) }
+
+/// The groups of a user, as numbers.
+fn groups_of(u: &User) -> Vec<libc::gid_t> { Store::system().groups(u).iter().map(|g| g.0).chain([homes::USERS]).collect() }
+/// Who started this tool: the user, the group and all groups. Somebody without an account has none that count.
+fn caller_ids() -> (libc::uid_t, libc::gid_t, Vec<libc::gid_t>) {
+    if caller() == 0 { return (0, 0, vec![0]) }
+    Store::system().by_uid(caller()).map_or((caller(), 65534, vec![]), |u| (u.uid, u.gid, groups_of(&u)))
+}
+
+/// Open a file with the rights of whoever started this tool, not with root's.
+pub fn open_for_caller(p: &std::path::Path) -> io::Result<File> {
+    let (uid, gid, groups) = caller_ids();
+    unsafe {
+        if libc::setgroups(groups.len(), groups.as_ptr()) != 0 { return Err(io::Error::last_os_error()) }
+        libc::setfsgid(gid);
+        libc::setfsuid(uid);
+        // These two do not say whether they worked, except by what they return the next time.
+        let done = libc::setfsuid(uid) as libc::uid_t == uid && libc::setfsgid(gid) as libc::gid_t == gid;
+        let f = if done { File::open(p) } else { Err(io::ErrorKind::PermissionDenied.into()) };
+        libc::setfsuid(0);
+        libc::setfsgid(0);
+        libc::setgroups(1, [0].as_ptr());
+        f
+    }
+}
+
+/// For a tool that may have kept root's rights and finds that it does not need them.
+pub fn give_up_root() {
+    if unsafe { libc::geteuid() } != 0 { return }
+    let (uid, gid, groups) = caller_ids();
+    if uid != 0 && unsafe { libc::setgroups(groups.len(), groups.as_ptr()) != 0 || libc::setresgid(gid, gid, gid) != 0 || libc::setresuid(uid, uid, uid) != 0 || libc::setuid(0) == 0 } { std::process::abort() }
+}
 
 /// The file is setuid root for the sake of the tools above; all others give that up here, before they do anything.
 pub fn confine(name: &str) {
     let (real, effective) = unsafe { (libc::getuid(), libc::geteuid()) };
     CALLER.store(real, Ordering::Relaxed);
     if real == effective { return }
+    let trusted = TRUSTED.contains(&name) && (!ADMIN.contains(&name) || may_administer());
     let ok = unsafe {
-        if TRUSTED.contains(&name) {
+        if trusted {
             let keep: Vec<_> = ["TERM", "AMR_VOLATILE"].iter().filter_map(|k| Some((*k, std::env::var_os(k)?))).collect();
             for (k, _) in std::env::vars_os() { std::env::remove_var(k) }
             for (k, v) in keep { std::env::set_var(k, v) }
@@ -42,7 +77,7 @@ pub fn confine(name: &str) {
 
 /// Become `u` for good.
 pub fn become_user(u: &User) -> io::Result<()> {
-    let groups: Vec<libc::gid_t> = Store::system().groups(u).iter().map(|g| g.0).chain([homes::USERS]).collect();
+    let groups = groups_of(u);
     unsafe {
         if libc::setgroups(groups.len(), groups.as_ptr()) != 0 || libc::setgid(u.gid) != 0 || libc::setuid(u.uid) != 0 { return Err(io::Error::last_os_error()) }
         if u.uid != 0 && libc::setuid(0) == 0 { std::process::abort() }

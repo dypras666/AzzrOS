@@ -20,13 +20,15 @@ pub const LARGE: u64 = 4 << 20;
 const PLACES: [&str; 8] = ["usr", "opt", "etc", "var", "srv", "bin", "sbin", "lib"];
 /// What the system itself offers to packages that depend on it.
 pub const SYSTEM: &str = "azzros";
+/// What `dpkg` answers when a package did not come through the App Store. The desktop looks for this text.
+pub const UNAPPROVED: &str = "it was not submitted to the App Store";
 
 /// The control file of a package: its fields in order.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Control(Vec<(String, String)>);
 
 impl Control {
-    fn parse(text: &str) -> Self {
+    pub fn parse(text: &str) -> Self {
         let mut v: Vec<(String, String)> = vec![];
         for l in text.lines() {
             if l.starts_with([' ', '\t']) { if let Some(e) = v.last_mut() { e.1 += "\n"; e.1 += l } }

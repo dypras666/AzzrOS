@@ -7,10 +7,14 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const NAMES: &[&str] = &["sh", "ls", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "echo", "printf", "pwd", "grep", "head", "tail", "wc", "sort", "uniq", "find", "du", "df", "ps", "kill",
-    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "smb", "remote", "update", "kernel", "dpkg", "reboot", "poweroff", "help",
+    "free", "uname", "date", "uptime", "sleep", "clear", "hexdump", "chmod", "env", "true", "false", "sync", "dmesg", "lsmod", "ip", "ping", "wget", "smb", "remote", "update", "kernel", "dpkg", "store", "reboot", "poweroff", "help",
     "login", "id", "whoami", "passwd", "su", "sudo", "useradd", "userdel", "usermod", "chkpwd"];
 
 type R = Result<i32, String>;
+/// Elsewhere these tools only ever work on a directory made for a test.
+fn privileged() -> bool { cfg!(not(target_os = "linux")) || unsafe { libc::geteuid() } == 0 }
+/// Looking at something needs no more rights than the caller has.
+fn only_with_rights(changes: bool) { #[cfg(target_os = "linux")] if !changes { crate::session::give_up_root() } let _ = changes; }
 fn ctx<T>(r: io::Result<T>, what: impl AsRef<Path>) -> Result<T, String> { r.map_err(|e| format!("{}: {e}", what.as_ref().display())) }
 
 /// Split "-la file" into flag letters and the rest; "--" ends the flags.
@@ -35,7 +39,10 @@ pub fn run(name: &str, a: &[String]) -> i32 {
         "desktop" => desktop(),
         "kernel" => crate::update::kernel_main(a),
         "update" => crate::update::main(a),
-        "dpkg" => crate::dpkg::main(a),
+        "dpkg" if crate::dpkg::changes(a) && !privileged() => Err(accounts::Error::NotAllowed.to_string()),
+        "dpkg" => { only_with_rights(crate::dpkg::changes(a)); crate::dpkg::main(a) }
+        "store" if crate::store::changes(a) && !privileged() => Err(accounts::Error::NotAllowed.to_string()),
+        "store" => { only_with_rights(crate::store::changes(a)); crate::store::main(a) }
         #[cfg(target_os = "linux")] "netd" => Ok(crate::net::run()),
         #[cfg(target_os = "linux")] "inputd" => desktop::linux::inputd().map(|_| 0).map_err(|e| e.to_string()),
         #[cfg(target_os = "linux")] "smbd" => Ok(crate::smbd::run()),

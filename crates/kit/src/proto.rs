@@ -77,7 +77,8 @@ pub enum FromProgram {
     Toast(String),
     /// 6: new contents for the clipboard.
     Clipboard(String),
-    /// 7: open this file or folder with the program that is meant for it.
+    /// 7: open this file or folder with the program that is meant for it; or start an installed program, given its
+    /// `.desktop` file in `/usr/share/applications`.
     Open(String),
     /// 8: close the window now.
     Close,

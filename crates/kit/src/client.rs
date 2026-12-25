@@ -15,7 +15,7 @@ pub struct Cx { clipboard: String, asks: Vec<FromProgram> }
 impl Cx {
     pub fn toast(&mut self, s: impl Into<String>) { self.asks.push(FromProgram::Toast(s.into())) }
     pub fn close(&mut self) { self.asks.push(FromProgram::Close) }
-    /// Open a file or folder with the program that is meant for it.
+    /// Open a file or folder with the program that is meant for it, or start a program by its `.desktop` file.
     pub fn open(&mut self, p: &Path) { self.asks.push(FromProgram::Open(p.to_string_lossy().into_owned())) }
     pub fn resize(&mut self, w: i32, h: i32) { self.asks.push(FromProgram::Size { w, h }) }
     pub fn clipboard(&self) -> &str { &self.clipboard }

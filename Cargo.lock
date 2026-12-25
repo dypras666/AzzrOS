@@ -183,6 +183,8 @@ version = "0.1.0"
 dependencies = [
  "fontdue",
  "libc",
+ "miniz_oxide 0.8.9",
+ "png",
 ]
 
 [[package]]
@@ -620,7 +622,6 @@ dependencies = [
  "azzros-kit",
  "deb",
  "libc",
- "miniz_oxide 0.8.9",
  "mkdeb",
  "png",
  "vte",

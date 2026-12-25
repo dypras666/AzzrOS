@@ -33,6 +33,11 @@ if [ ! -d "$kdir/boot" ]; then
   mv "$kdir.part" "$kdir"
 fi
 
+# Programs that every image has from the start, as packages: the App Store, through which all others come.
+programs=()
+for f in build/programs/*.deb; do [ -f "$f" ] && programs+=(--program "$f"); done
+[ ${#programs[@]} -gt 0 ] || echo "note: build/programs has no packages, so this image has no App Store (see README.md)" >&2
+
 CARGO_TARGET_DIR=target/cross cargo build --release -p os --target aarch64-unknown-linux-musl &
 a=$!
 (cd crates/loader && CARGO_TARGET_DIR=../../target/loader cargo build --release --target aarch64-unknown-uefi) &
@@ -43,4 +48,4 @@ updates=(); if [ -f update/source ]; then updates=(--update-source update/source
 # The image tool runs here, so it needs none of the size options (and stripping can fail on macOS).
 CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_LTO=off cargo run -q --release -p mkimage --target-dir target/tools -- --kernel "$kdir" --profile "$profile" ${2:+--cmdline "$2"} ${updates[@]+"${updates[@]}"} \
   --amros target/cross/aarch64-unknown-linux-musl/release/amros --loader target/loader/aarch64-unknown-uefi/release/loader.efi \
-  --out "build/amrbianos-$profile.img"
+  ${programs[@]+"${programs[@]}"} --out "build/amrbianos-$profile.img"

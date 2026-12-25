@@ -16,6 +16,7 @@ mod glob;
 mod http;
 mod kernel;
 mod sh;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] mod store;
 mod tools;
 mod update;
 

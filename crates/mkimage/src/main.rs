@@ -18,7 +18,7 @@ fn read_tree(root: &Path) -> Res<(PathBuf, Tree)> {
 /// Where updates of the system come from, and the public key they are signed with.
 struct Updates { source: String, key: String }
 
-fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64, profile: &str, release: &str, updates: Option<&Updates>) -> Res<Vec<u8>> {
+fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64, profile: &str, release: &str, updates: Option<&Updates>, programs: &[String]) -> Res<Vec<u8>> {
     let mut c = Cpio::new(now as u32);
     for d in ["bin", "dev", "etc", "home", "data", "lib", "lib/modules", "proc", "root", "run", "sys", "tmp"] { c.add(d, 0o40755, (0, 0), b"") }
     // Without a console node the kernel gives PID 1 no way to report anything.
@@ -36,6 +36,9 @@ fn initrd(root: &Path, t: &Tree, mods: &BTreeSet<String>, amros: &[u8], now: u64
         c.add("etc/update-source", 0o100644, (0, 0), u.source.trim().as_bytes());
         c.add("etc/update-key", 0o100644, (0, 0), u.key.as_bytes());
     }
+    // Installed at the first start, and again when a newer image brings a newer one.
+    if !programs.is_empty() { for d in ["usr", "usr/share", "usr/share/azzros", "usr/share/azzros/packages"] { c.add(d, 0o40755, (0, 0), b"") } }
+    for p in programs { c.add(&format!("usr/share/azzros/packages/{}", Path::new(p).file_name().ok_or("bad file name")?.to_string_lossy()), 0o100644, (0, 0), &fs::read(p).map_err(|e| format!("{p}: {e}"))?) }
     t.pack(mods, &mut c, |p| fs::read(root.join(p)).map_err(|e| format!("{p}: {e}")))?;
     Ok(c.finish())
 }
@@ -130,7 +133,8 @@ fn main() -> Res<()> {
     let kernel = fs::read(vmlinuz)?;
     let (amros, loader) = (fs::read(need("--amros")?)?, fs::read(need("--loader")?)?);
     let updates = match (get("--update-source"), get("--update-key")) { (Some(s), Some(k)) => Some(Updates { source: fs::read_to_string(s)?, key: fs::read_to_string(k)? }), (None, None) => None, _ => return Err("--update-source and --update-key belong together".into()) };
-    let cpio = initrd(&root, &tree, &mods, &amros, now, if board { "sbc" } else { "vm" }, &root.file_name().unwrap_or_default().to_string_lossy(), updates.as_ref())?;
+    let programs: Vec<String> = args.windows(2).filter(|w| w[0] == "--program").map(|w| w[1].clone()).collect();
+    let cpio = initrd(&root, &tree, &mods, &amros, now, if board { "sbc" } else { "vm" }, &root.file_name().unwrap_or_default().to_string_lossy(), updates.as_ref(), &programs)?;
     let (k, i) = std::thread::scope(|s| { let k = s.spawn(|| squeeze(&kernel).map_err(|e| e.to_string())); let i = squeeze(&cpio); (k.join(), i) });
     let mut packed = (kernel.len() as u64).to_le_bytes().to_vec();
     packed.extend(k.map_err(|_| "compression failed")??);

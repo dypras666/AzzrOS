@@ -9,7 +9,7 @@ pub mod job;
 pub mod keys;
 pub mod known;
 pub mod lang;
-mod png;
+use kit::png;
 pub mod programs;
 #[cfg(target_os = "linux")]
 pub mod linux;

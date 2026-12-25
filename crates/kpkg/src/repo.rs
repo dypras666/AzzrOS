@@ -7,6 +7,8 @@ pub const SUITE: &str = "dists/trixie";
 /// Tried in order. They need not be trusted, only reachable without HTTPS: everything is checked against the signature.
 pub const MIRRORS: [&str; 4] = ["http://apt.armbian.com", "http://mirrors.dotsrc.org/armbian-apt", "http://mirror.twds.com.tw/armbian-apt", "http://armbian.tnahosting.net/apt"];
 pub const BRANCHES: [&str; 2] = ["current", "edge"];
+/// The suite of the App Store.
+pub const STORE_SUITE: &str = "dists/store";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Package { pub release: String, pub package: String, pub path: String, pub size: u64, pub sha256: String }

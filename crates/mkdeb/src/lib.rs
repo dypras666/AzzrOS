@@ -39,7 +39,7 @@ fn tar(items: &[Item], time: u64) -> Vec<u8> {
     out
 }
 
-fn gzip(d: &[u8]) -> Vec<u8> {
+pub fn gzip(d: &[u8]) -> Vec<u8> {
     let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 2, 255];
     out.extend(miniz_oxide::deflate::compress_to_vec(d, 9));
     let crc = !d.iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb88320 } else { c >> 1 }));

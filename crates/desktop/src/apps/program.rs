@@ -140,7 +140,10 @@ impl Hosted {
             FromProgram::Size { w, h } => cx.actions.push(Action::Size(w, h)),
             FromProgram::Toast(s) => cx.toast(s),
             FromProgram::Clipboard(s) => { self.clipboard.clone_from(&s); *cx.clipboard = s }
-            FromProgram::Open(p) => { let p = PathBuf::from(p); cx.actions.push(Action::Open(crate::programs::opener(&p), Some(p))) }
+            FromProgram::Open(p) => {
+                let p = PathBuf::from(p);
+                match crate::programs::started_by(&p) { Some(k) => cx.actions.push(Action::Open(k, None)), None => cx.actions.push(Action::Open(crate::programs::opener(&p), Some(p))) }
+            }
             FromProgram::Close => { self.gone = true; cx.close() }
             FromProgram::Unsaved(b) => self.unsaved = b,
         }

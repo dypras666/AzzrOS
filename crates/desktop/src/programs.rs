@@ -93,6 +93,13 @@ pub fn scan() -> bool {
 
 pub fn get(i: u16) -> Option<&'static Program> { LIST.with_borrow(|l| l.all.get(i as usize).map(|p| p.0)) }
 pub fn name(i: u16) -> &'static str { get(i).map_or("?", |p| p.names[lang::lang()]) }
+pub fn with_id(id: &str) -> Option<AppKind> { LIST.with_borrow(|l| l.all.iter().position(|p| p.1 && p.0.id == id)).map(|i| AppKind::Ext(i as u16)) }
+/// The program that a `.desktop` file in the usual place stands for.
+pub fn started_by(p: &Path) -> Option<AppKind> {
+    if p.parent() != Some(dir().as_path()) || p.extension()? != "desktop" { return None }
+    scan();
+    with_id(p.file_stem()?.to_str()?)
+}
 /// The programs to show, in a fixed order.
 pub fn shown() -> Vec<AppKind> { LIST.with_borrow(|l| l.all.iter().enumerate().filter(|(_, p)| p.1 && !p.0.hidden).map(|(i, _)| AppKind::Ext(i as u16)).collect()) }
 

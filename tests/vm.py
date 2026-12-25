@@ -237,6 +237,12 @@ def fresh(dir):
         vm.p.kill()
 
 
+def dock_of(vm):
+    """Where the icons of the dock are. Programs from packages come after the seven of the system."""
+    icons = 7 + int(vm.sh("ls /usr/share/applications | grep -c desktop")[1].split()[-1])
+    return lambda i: (W // 2 - icons * 29 + 5 + i * 58 + 25, H - 45)
+
+
 def session(dir):
     """Using the desktop, locking it, and logging in and out."""
     vm = VM(dir)
@@ -250,7 +256,7 @@ def session(dir):
         check("1000" in vm.sh(f"grep Uid /proc/{pid}/status")[1], "logging in on the screen")
 
         # Terminal from the dock (second icon), typed at with the virtual keyboard.
-        dock = lambda i: (W // 2 - 198 + i * 58 + 25, H - 45)
+        dock = dock_of(vm)
         vm.click(*dock(1)); time.sleep(0.8)
         vm.type("ls -l /\n"); time.sleep(0.4); vm.type("id\n")
         vm.type("touch Dokumen/dari-terminal.txt\n"); time.sleep(0.5)
@@ -304,13 +310,12 @@ def sharing(dir):
     files, screen = free_port(), free_port()
     os.mkdir(f"{dir}/b"); shutil.copy(f"{dir}/disk.img", f"{dir}/b/disk.img"); os.truncate(f"{dir}/b/disk.img", 1 << 30)
     a, b = VM(dir, f",hostfwd=tcp:127.0.0.1:{files}-:445,hostfwd=tcp:127.0.0.1:{screen}-:5900"), VM(f"{dir}/b")
-    network = (W // 2 - 198 + 5 * 58 + 25, H - 45)
     try:
         for vm in (a, b):
             vm.console("azzros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
             c, o = vm.sh("ps | grep 'amros desktop'"); at = len(vm.log); vm.sh("kill " + re.search(r"(\d+) .*/amros desktop", o)[1])
             vm.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(1); vm.type("rahasia\n"); time.sleep(2)
-            vm.wait(r"net: \w+ has 10\.0\.2\.15"); vm.click(*network); time.sleep(0.8)
+            vm.wait(r"net: \w+ has 10\.0\.2\.15"); vm.click(*dock_of(vm)(5)); time.sleep(0.8)
         # The page Share, and its switches from the bottom up, because a card grows when it is switched on.
         a.click(356, 203); time.sleep(0.4); a.click(864, 319); time.sleep(0.4); a.click(864, 221)
         a.wait(r"smbd: sharing /home/budi/Publik", 15); a.wait(r"vncd: sharing the screen of budi", 15); a.shot("net-1-share")
@@ -328,7 +333,7 @@ def sharing(dir):
         check(size(b, "/bin | grep amros") == size(b, "/tmp | grep kembali") == size(a, "/home/budi/Publik | grep besar"), "a large file goes there and back")
         b.sh("echo kopi-susu | useradd -P -c Sari sari"); c, o = b.sh(f"su sari -c 'cat {there}/halo.txt; smb umount {there}'"); check("denied" in o and "not a network folder" in o, "it is closed to other users")
 
-        b.click(*network); time.sleep(0.8); b.key("meta_l", "backspace"); b.key("tab"); b.key("meta_l", "backspace"); b.type(f"10.0.2.2:{screen}")
+        b.click(*dock_of(b)(5)); time.sleep(0.8); b.key("meta_l", "backspace"); b.key("tab"); b.key("meta_l", "backspace"); b.type(f"10.0.2.2:{screen}")
         b.key("tab"); b.key("meta_l", "backspace"); b.key("tab"); b.key("meta_l", "backspace"); b.type(key["screen"]); b.click(784, 335)
         a.wait(r"vncd: 1 watching", 10); time.sleep(1.5); b.shot("net-5-screen")
         a.key("meta_l", "w"); time.sleep(0.4); b.click(580, 672); time.sleep(1); b.type("touch Dari-jauh\n"); time.sleep(1); b.shot("net-6-used")
@@ -353,7 +358,7 @@ def left_alone(dir, saver="clock"):
         at = len(vm.log); vm.sh("kill " + vm.desktop())
         vm.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(1); vm.type("rahasia\n"); time.sleep(2)
         pid = vm.desktop()
-        vm.click(W // 2 - 198 + 58 + 25, H - 45); time.sleep(0.8); vm.type("id\n"); t = time.time()
+        vm.click(*dock_of(vm)(1)); time.sleep(0.8); vm.type("id\n"); t = time.time()
         time.sleep(5); ms, wakes, _ = vm.cost(pid, 20); print(f"      {saver}: the desktop in 20 s before: {ms:.1f} ms, {wakes} wake-ups")
         time.sleep(max(0, 62 - (time.time() - t))); vm.shot(f"vm-rest-{saver}")
         secs = 62 if saver == "clock" else 20  # the clock changes once in that time
@@ -438,8 +443,9 @@ def packages(dir):
         c, o = vm.sh(f"cd /home/budi/Unduhan; wget http://10.0.2.2:{port}/contoh.deb -O contoh.deb; wget http://10.0.2.2:{port}/besar.deb -O /tmp/besar.deb; chmod 644 /tmp/besar.deb; cd /")
         c, o = vm.sh("ls -l /tmp/besar.deb && ls -l /home/budi/Unduhan/contoh.deb"); check(c == 0, "two packages are downloaded", "" if c == 0 else o)
         c, o = vm.sh("su sari -c 'dpkg -i /tmp/besar.deb; echo kopi-susu | sudo -S dpkg -i /tmp/besar.deb; dpkg -l'")
-        check("sudo dpkg -i" in o and "only administrators" in o and "besar  " not in o, "an ordinary user cannot install", o.strip().replace("\n", " | "))
-        c, o = vm.sh("su budi -c 'echo salah1234 | sudo -S dpkg -i /tmp/besar.deb; echo rahasia | sudo -S dpkg -i /tmp/besar.deb'"); check("wrong password" in o and "besar 1 installed" in o, "an administrator can, with the password")
+        check(o.count("only administrators") == 2 and "besar  " not in o, "an ordinary user cannot install", o.strip().replace("\n", " | "))
+        c, o = vm.sh("su budi -c 'dpkg -i /tmp/besar.deb; dpkg -i --force-bad-verify /tmp/besar.deb; dpkg -l'"); check("App Store" in o and "needs sudo" in o and "besar  " not in o, "nor an administrator, if the App Store does not know the package", o.strip().replace("\n", " | "))
+        c, o = vm.sh("su budi -c 'echo salah1234 | sudo -S dpkg -i --force-bad-verify /tmp/besar.deb; echo rahasia | sudo -S dpkg -i --force-bad-verify /tmp/besar.deb'"); check("wrong password" in o and "besar 1 installed" in o, "except with sudo and the password, to try it out")
         def usable(when):
             c, o = vm.sh("ls -l /usr/lib/besar; su sari -c '/usr/lib/besar/echo jalan; ls /data/packages; echo x > /run/packages/besar.d/0; rm /run/packages/besar.d/0; echo x > /usr/lib/besar/echo'; echo x > /run/packages/besar.d/0")
             check("-> /run/packages/besar.d/0" in o and "\njalan" in o, f"everybody can start a large program {when}", "" if "\njalan" in o else o)
@@ -449,11 +455,12 @@ def packages(dir):
         at = len(vm.log); vm.sh("kill " + vm.desktop())
         vm.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(1); vm.type("rahasia\n"); time.sleep(2)
         vm.key("meta_l", "spc"); time.sleep(0.4); vm.type("contoh"); time.sleep(0.5); vm.key("ret"); time.sleep(1)
-        vm.type("salah\n"); time.sleep(2.5); vm.shot("deb-1-wrong"); check("contoh" not in vm.sh("dpkg -l")[1], "the window refuses a wrong password")
-        vm.type("rahasia\n"); time.sleep(2.5); vm.shot("deb-2-installed"); check("contoh" in vm.sh("dpkg -l")[1], "the window installs with the right one")
+        vm.key("ret"); time.sleep(3); vm.shot("deb-1-refused"); check("contoh" not in vm.sh("dpkg -l")[1], "the window installs only what the App Store knows")
+        c, o = vm.sh("dpkg -i --force-bad-verify /home/budi/Unduhan/contoh.deb; store source http://10.0.2.2:9; su sari -c 'store source'"); check("contoh 1 installed" in o and "10.0.2.2:9" in o, "everybody can see which server was chosen", o.strip().replace("\n", " | "))
 
         at = len(vm.log); vm.ser.sendall(b"reboot\r"); vm.wait(r"AzzrOS on", 40, at); vm.login("budi", "rahasia", root=True)
         check(all(n in vm.sh("dpkg -l; ls /usr/share/applications")[1] for n in ("besar", "contoh.desktop")), "programs are there after a restart"); usable("after a restart")
+        c, o = vm.sh("su sari -c 'store source'"); check("10.0.2.2:9" in o, "the chosen server too", o.strip())
         c, o = vm.sh("dpkg -r besar contoh; dpkg -l; ls /data/packages /run/packages /usr/lib"); check("besar removed" in o and "besar.d" not in o and "contoh.deb" not in o, "removed without a trace", o.strip().replace("\n", " | "))
         vm.poweroff(); check(vm.p.returncode == 0, "power off")
     finally:
@@ -551,6 +558,7 @@ def scenario(f):
 
 
 SCENARIOS = {"fresh": fresh, "session": session, "sharing": sharing, "upgrade": upgrade, "packages": packages, "clock": left_alone, "off": screen_off, "kernel": kernel_updates}
-together(*(scenario(SCENARIOS[n]) for n in sys.argv[2:] or ("fresh", "session", "sharing", "upgrade", "packages", "clock", "off")))
-print("pictures in", OUT)
-sys.exit(failed)
+if __name__ == "__main__":
+    together(*(scenario(SCENARIOS[n]) for n in sys.argv[2:] or ("fresh", "session", "sharing", "upgrade", "packages", "clock", "off")))
+    print("pictures in", OUT)
+    sys.exit(failed)
