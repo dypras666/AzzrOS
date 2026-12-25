@@ -18,7 +18,7 @@ Named after the siger, the golden crown of Lampung in Indonesia.</p>
 
 | | |
 |---|---|
-| ![The start-up picture: a golden siger above the name SigerOS](docs/screenshots/boot.png) **Start-up.** The siger lights up from the middle as the system loads. | ![The first step of the setup, where you choose a language](docs/screenshots/setup.png) **Setup.** Four steps: language, computer, account, look. |
+| ![The start-up picture: a golden siger above the name SigerOS](docs/screenshots/boot.png) **Start-up.** The siger lights up from the middle as the system loads. | ![The first step of the setup, with a greeting in Lampung and a choice of languages](docs/screenshots/setup.png) **Setup.** It greets you in Lampung, then takes four steps: language, computer, account, look. |
 | ![Searching for a file by name](docs/screenshots/search.png) **Search.** ⌘ Space finds programs and files, and calculates. | ![The Updates page in Settings](docs/screenshots/updates.png) **Updates.** Interrupted downloads continue, and a bad update is undone. |
 
 ## Install
