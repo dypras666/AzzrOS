@@ -32,7 +32,8 @@
 use crate::ui::{Event, Key, MenuItem, Mods};
 
 pub const ENV: &str = "AZZROS_WINDOW";
-pub const VERSION: u32 = 1;
+/// 2 added the message for a key that is let go.
+pub const VERSION: u32 = 2;
 /// Nothing either side sends is longer than this.
 pub const MAX: usize = 32 << 20;
 
@@ -49,6 +50,7 @@ pub enum ToProgram {
     /// 5 button up: x, y; 6 pointer moved: x, y, `bool` a button is held; 7 pointer left: nothing;
     /// 8 wheel: x, y, `i32` notches (up is positive); 9 key: `u32` key (a character, or one of [`key_code`]), `u8` modifiers.
     /// A key that repeats is sent again and again. Letters come as the keyboard types them, shift included.
+    /// 15 key let go: as 9, sent since version 2 to the window that got the key, even when another is in front by then.
     Event(Event),
     /// 10: `u32` number of the menu item that was chosen.
     Command(u32),
@@ -144,6 +146,7 @@ impl Message for ToProgram {
                 Event::Leave => Out::new(7),
                 Event::Wheel { x, y, dy } => Out::new(8).i32(x).i32(y).i32(dy),
                 Event::Key { key, mods: m } => Out::new(9).u32(key_code(key)).u8(mods(m)),
+                Event::KeyUp { key, mods: m } => Out::new(15).u32(key_code(key)).u8(mods(m)),
             },
             ToProgram::Command(c) => Out::new(10).u32(*c),
             ToProgram::Tick => Out::new(11),
@@ -169,6 +172,7 @@ impl Message for ToProgram {
             12 => ToProgram::CloseRequest,
             13 => ToProgram::Clipboard(i.text()?),
             14 => ToProgram::Shown,
+            15 => ToProgram::Event(Event::KeyUp { key: key_of(i.u32()?)?, mods: mods_of(i.u8()?) }),
             _ => return None,
         })
     }
@@ -243,7 +247,7 @@ mod tests {
         let to = [ToProgram::Hello { version: 1 }, ToProgram::Resize { w: 640, h: -1 }, ToProgram::Look { dark: true, accent: 0xff2f6fed, utc_offset: 7, lang: "id".into() },
             ToProgram::Event(Event::Down { x: 1, y: 2, clicks: 3, right: true, mods: m }), ToProgram::Event(Event::Up { x: 5, y: 6 }), ToProgram::Event(Event::Move { x: 7, y: 8, held: true }), ToProgram::Event(Event::Leave),
             ToProgram::Event(Event::Wheel { x: 1, y: 1, dy: -2 }), ToProgram::Event(Event::Key { key: Key::F(12), mods: m }), ToProgram::Event(Event::Key { key: Key::Char('é'), mods: m }), ToProgram::Command(9),
-            ToProgram::Tick, ToProgram::CloseRequest, ToProgram::Clipboard("a\tb\n".into()), ToProgram::Shown];
+            ToProgram::Tick, ToProgram::CloseRequest, ToProgram::Clipboard("a\tb\n".into()), ToProgram::Shown, ToProgram::Event(Event::KeyUp { key: Key::Left, mods: m })];
         let from = [FromProgram::Frame { w: 1, h: 2, x: 3, y: 4, dw: 5, dh: 6 }, FromProgram::Title("Buku".into()), FromProgram::Size { w: 9, h: 8 },
             FromProgram::Menus(vec![("Berkas".into(), vec![item("Simpan", Some('s'), 1), item("-", None, 0)]), ("Ubah".into(), vec![])]), FromProgram::Toast("x".into()), FromProgram::Clipboard(String::new()),
             FromProgram::Open("/home".into()), FromProgram::Close, FromProgram::Unsaved(true)];

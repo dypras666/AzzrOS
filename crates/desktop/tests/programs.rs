@@ -29,6 +29,7 @@ impl Program for Demo {
                 }
                 true
             }
+            Event::KeyUp { key: Key::Char(c), .. } => { self.log += &format!("^{c}"); true }
             _ => false,
         }
     }
@@ -84,7 +85,8 @@ fn at(d: &Desktop, x: i32, y: i32) -> u32 { let r = d.front_rect().unwrap(); d.f
     keys(&mut d, "ab"); title(&mut d, "Demo ab");
     d.set_mods(Mods { cmd: true, ..Default::default() }); d.key(Key::Char('k')); d.set_mods(Mods::default());
     title(&mut d, "Demo ab[7]");
-    keys(&mut d, "w"); title(&mut d, "Demo ab[7]worked");
+    d.key_up(Key::Char('b')); title(&mut d, "Demo ab[7]^b"); d.key_up(Key::Char('b'));
+    keys(&mut d, "w"); title(&mut d, "Demo ab[7]^bworked");
     keys(&mut d, "s"); until(&mut d, "another size", |d| d.front_rect().is_some_and(|r| (r.w, r.h) == (500, 338)));
     until(&mut d, "a picture for it", |d| at(d, 495, 295) == 0xff0000);
     let mut dark = Settings::default(); dark.dark = true;
@@ -105,6 +107,8 @@ fn at(d: &Desktop, x: i32, y: i32) -> u32 { let r = d.front_rect().unwrap(); d.f
     d.open(desktop::programs::opener(&f), Some(f.clone()));
     title(&mut d, &format!("Demo {}", f.display()));
     keys(&mut d, "v"); title(&mut d, "Demo from the program");
+    // Let go while another window is in front: the one that got the key hears it.
+    d.key_up(Key::Char('a'));
     // Nothing unsaved: it just closes. Then one that closes itself.
     let n = |d: &Desktop| d.fds().len();
     let close = |d: &mut Desktop| { d.set_mods(Mods { cmd: true, ..Default::default() }); d.key(Key::Char('w')); d.set_mods(Mods::default()) };
@@ -112,7 +116,7 @@ fn at(d: &Desktop, x: i32, y: i32) -> u32 { let r = d.front_rect().unwrap(); d.f
     // Unsaved work: it is asked, and stays.
     keys(&mut d, "d"); std::thread::sleep(Duration::from_millis(50)); until(&mut d, "a turn", |_| true);
     std::thread::sleep(Duration::from_millis(50)); until(&mut d, "a turn", |_| true);
-    close(&mut d); title(&mut d, "Demo ab[7]worked?"); assert_eq!(n(&d), 1);
+    close(&mut d); title(&mut d, "Demo ab[7]^bworked^a?"); assert_eq!(n(&d), 1);
     keys(&mut d, "q"); until(&mut d, "closing", |d| n(d) == 0);
     // A crash takes the window with it and nothing else.
     d.open(kind, None); title(&mut d, "Demo "); keys(&mut d, "x");

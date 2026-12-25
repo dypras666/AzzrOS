@@ -40,9 +40,9 @@ pub fn run(name: &str, a: &[String]) -> i32 {
         "kernel" => crate::update::kernel_main(a),
         "update" => crate::update::main(a),
         "dpkg" if crate::dpkg::changes(a) && !privileged() => Err(accounts::Error::NotAllowed.to_string()),
-        "dpkg" => { only_with_rights(crate::dpkg::changes(a)); crate::dpkg::main(a) }
+        "dpkg" => { only_with_rights(crate::dpkg::changes(a)); with_images(crate::dpkg::changes(a), crate::dpkg::main(a)) }
         "store" if crate::store::changes(a) && !privileged() => Err(accounts::Error::NotAllowed.to_string()),
-        "store" => { only_with_rights(crate::store::changes(a)); crate::store::main(a) }
+        "store" => { only_with_rights(crate::store::changes(a)); with_images(crate::store::changes(a), crate::store::main(a)) }
         #[cfg(target_os = "linux")] "netd" => Ok(crate::net::run()),
         #[cfg(target_os = "linux")] "inputd" => desktop::linux::inputd().map(|_| 0).map_err(|e| e.to_string()),
         #[cfg(target_os = "linux")] "smbd" => Ok(crate::smbd::run()),
@@ -53,6 +53,13 @@ pub fn run(name: &str, a: &[String]) -> i32 {
     };
     let _ = io::stdout().flush();
     r.unwrap_or_else(|e| { eprintln!("{name}: {e}"); 1 })
+}
+
+/// Packages may have changed: large ones bring images that have to be mounted, or let go of.
+fn with_images(changed: bool, r: R) -> R {
+    let wrong = if changed { crate::images::sync() } else { vec![] };
+    for e in &wrong { eprintln!("{e}") }
+    r.map(|c| if wrong.is_empty() { c } else { c.max(1) })
 }
 
 fn desktop() -> R {

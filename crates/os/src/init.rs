@@ -108,6 +108,7 @@ pub fn run() -> ! {
     if std::env::var_os("AMR_VOLATILE").is_none() && !mounted(homes::PROGRAMS) { if let Err(e) = homes::show_programs(&crate::dpkg::system().store()) { say(&format!("programs: {e}")) } }
     for (f, e) in crate::dpkg::system().restore() { say(&format!("{f}: {e}")) }
     for (f, e) in crate::store::Store::system().restore() { say(&format!("store: {f}: {e}")) }
+    for e in crate::images::sync() { say(&e) }
     update::at_boot();
     TRIAL.store(update::on_trial(), Relaxed);
     let screen = update::needs_screen();
@@ -193,6 +194,7 @@ fn down(how: i32) -> ! {
         smbd::stop();
         for p in smb::mounted() { if let Ok(p) = std::ffi::CString::new(p) { libc::umount2(p.as_ptr(), libc::MNT_FORCE | libc::MNT_DETACH); } }
         libc::sync();
+        crate::images::detach();
         for d in fs::read_dir("/home").into_iter().flatten().flatten() { if let Ok(p) = std::ffi::CString::new(d.path().into_os_string().into_encoded_bytes()) { libc::umount2(p.as_ptr(), 0); } }
         // This shows a part of the partition too, and would keep it in use.
         if let Ok(p) = std::ffi::CString::new(homes::PROGRAMS) { libc::umount2(p.as_ptr(), 0); }

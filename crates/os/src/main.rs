@@ -14,6 +14,7 @@ mod dpkg;
 mod fetch;
 mod glob;
 mod http;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] mod images;
 mod kernel;
 mod sh;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))] mod store;

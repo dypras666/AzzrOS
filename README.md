@@ -121,6 +121,7 @@ The window, the server and how to submit are described in the App Store's own re
 - `store/key.asc` is the key the list has to be signed with, and `store/source` the address of the server. **It is still the address of the development computer as QEMU sees it**, and has to change once the server has a place of its own. `sudo store source ADDRESS` changes it on one computer.
 - Packages in `build/programs` are built into the image and installed at the first start. Without the App Store's package there (`azzros-store/package.sh` makes it), the image has only the `store` command.
 - Installed programs are kept in `/data/packages` and unpacked into memory at each start, so a new system image does not remove them. Files of 4 MB and more stay on the disk; users see them, to read only, under `/run/packages`.
+- A program that is too large for that brings its files as an image, `/usr/lib/<package>/<name>.squashfs`, which is mounted read-only on `/usr/lib/<package>/<name>`. The kernel trusts what is in an image, so only packages named in `crates/os/src/images.rs` get this; the browser is the one so far.
 
 ## Updates
 

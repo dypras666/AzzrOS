@@ -18,6 +18,8 @@ pub enum Event {
     Leave,
     Wheel { x: i32, y: i32, dy: i32 },
     Key { key: Key, mods: Mods },
+    /// A key that this window was told of has been let go. Modifiers may have changed since.
+    KeyUp { key: Key, mods: Mods },
 }
 
 #[derive(Clone, Debug, PartialEq)]

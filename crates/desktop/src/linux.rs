@@ -310,6 +310,8 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
     let (mut mx, mut my) = (screen.w as f32 / 2.0, screen.h as f32 / 2.0);
     let mut shown = (mx as i32, my as i32);
     let mut held: HashSet<u16> = HashSet::new();
+    // What each key that is down has typed: by the time it is let go, shift may have changed.
+    let mut typed: Vec<(u16, Key)> = vec![];
     let (mut caps, mut num) = (false, true);
     // The key that ended the screen saver, and whether the screen is switched off.
     let (mut woke, mut dark) = (0, false);
@@ -368,14 +370,20 @@ pub fn run(sys: Arc<dyn System>) -> io::Result<()> {
                             if code == woke { if e.value == 0 { woke = 0 } continue }
                             if code == 58 && e.value == 1 { caps = !caps }
                             if code == 69 && e.value == 1 { num = !num }
-                            if !d.raw_key(code, e.value > 0) && e.value > 0 { if let Some(k) = keymap(code, m.shift, caps, num) { d.key(k) } }
+                            let raw = d.raw_key(code, e.value > 0);
+                            let new = if e.value > 0 && !raw { keymap(code, m.shift, caps, num) } else { None };
+                            if let Some(i) = typed.iter().position(|t| t.0 == code && Some(t.1) != new) { d.key_up(typed.remove(i).1) }
+                            if let Some(k) = new {
+                                if !typed.contains(&(code, k)) { typed.push((code, k)) }
+                                d.key(k)
+                            }
                         }
                         _ => {}
                     }
                 }
             }
         }
-        for i in gone.into_iter().rev() { devs.remove(i); for k in held.drain() { d.raw_key(k, false); } }
+        for i in gone.into_iter().rev() { devs.remove(i); for k in held.drain() { d.raw_key(k, false); } for t in typed.drain(..) { d.key_up(t.1) } }
         for (w, p) in wins.iter().zip(&fds[fds.len() - wins.len()..]) { if p.revents != 0 { d.readable(w.0) } }
         d.tick();
 

@@ -50,6 +50,8 @@ pub struct Desktop {
     clipboard: String,
     mouse: (i32, i32),
     mods: Mods,
+    /// Keys that are down, and the window that was told.
+    down: Vec<(Key, u32)>,
     drag: Drag,
     last_down: (Instant, i32, i32, u32),
     hovered: Option<u32>,
@@ -87,7 +89,7 @@ impl Desktop {
         let now = Instant::now();
         let mut d = Desktop {
             w, h, frame: Canvas::new(w, h), wall: wallpaper::draw(settings.wallpaper, w, h), wins: vec![], next_id: 1, dirty: rect(0, 0, w, h),
-            settings, clipboard: String::new(), mouse: (w / 2, h / 2), mods: Mods::default(), drag: Drag::None, last_down: (now, -99, -99, 0),
+            settings, clipboard: String::new(), mouse: (w / 2, h / 2), mods: Mods::default(), down: vec![], drag: Drag::None, last_down: (now, -99, -99, 0),
             hovered: None, dock_hot: false, menu: None, launcher: None, confirm: None, toasts: vec![], clock: String::new(), last_tick: now,
             gate: None, saver: None, last_input: now, sys: None, news: None, user: String::new(), on_power: Box::new(|_| {}), save_settings: true,
         };
@@ -591,7 +593,20 @@ impl Desktop {
                 if let Some(cmd) = cmd { return self.command(cmd) }
             }
         }
-        if let Some(i) = self.focused() { let id = self.wins[i].id; self.with_app(id, |a, cx| a.event(Event::Key { key, mods }, cx)) }
+        if let Some(i) = self.focused() {
+            let id = self.wins[i].id;
+            if !self.down.contains(&(key, id)) { self.down.push((key, id)) }
+            self.with_app(id, |a, cx| a.event(Event::Key { key, mods }, cx))
+        }
+    }
+
+    /// The window that was told of the key going down is told of this too, whatever is in front by now.
+    pub fn key_up(&mut self, key: Key) {
+        let mods = self.mods;
+        while let Some(i) = self.down.iter().position(|d| d.0 == key) {
+            let (_, id) = self.down.remove(i);
+            self.with_app(id, |a, cx| a.event(Event::KeyUp { key, mods }, cx));
+        }
     }
 
     fn power(&mut self, yes: bool) {
