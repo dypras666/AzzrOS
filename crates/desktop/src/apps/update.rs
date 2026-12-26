@@ -97,7 +97,7 @@ fn short(release: &str) -> &str { release.trim_end_matches("-arm64").trim_end_ma
 /// Errors come in English from the command; the ones people can do something about are translated.
 fn explain(e: &str) -> String {
     for (what, t) in [("only administrators", "Hanya admin yang boleh melakukan itu."), ("no update server", "Server pembaruan SigerOS belum diatur."), ("without a key", "Server pembaruan SigerOS belum diatur."), ("not enough space", "Ruang disk tidak cukup."), ("no data partition", "Tidak ada disk untuk menyimpan pembaruan."),
-        ("signed index", "Isi unduhan tidak asli. Coba lagi nanti."), ("expected key", "Isi unduhan tidak asli. Coba lagi nanti."), ("only valid until", "Daftar pembaruan sudah kedaluwarsa. Coba lagi nanti."), ("still being tried", "Versi baru masih diuji. Coba lagi sebentar."), ("self-test", "Versi ini tidak bisa berjalan di komputer ini."),
+        ("signed index", "Isi unduhan tidak asli. Coba lagi nanti."), ("expected key", "Isi unduhan tidak asli. Coba lagi nanti."), ("only valid until", "Daftar pembaruan sudah kedaluwarsa. Coba lagi nanti."), ("server said 404", "Belum ada pembaruan di server."), ("still being tried", "Versi baru masih diuji. Coba lagi sebentar."), ("self-test", "Versi ini tidak bisa berjalan di komputer ini."),
         ("onnection", "Koneksi terputus."), ("timed out", "Koneksi terputus."), ("lookup", "Tidak ada koneksi internet."), ("resolve", "Tidak ada koneksi internet."), ("unreachable", "Tidak ada koneksi internet."), ("Try again", "Tidak ada koneksi internet.")] {
         if e.contains(what) { return trd(t).into() }
     }
@@ -417,7 +417,7 @@ mod tests {
         // Labels that reach `tr` through a variable.
         crate::lang::set_lang(1);
         for s in ["Jeda", "Lanjutkan", "Pasang", "Mulai Ulang", "Periksa", "Batalkan", "Yakin?", "Versi Sebelumnya"] { assert_ne!(tr(s), s) }
-        for e in ["no update server", "not enough space", "no data partition", "signed index", "only valid until", "still being tried", "self-test", "Connection refused", "lookup"] { assert!(!explain(e).contains(e), "{e}") }
+        for e in ["no update server", "not enough space", "no data partition", "signed index", "server said 404", "only valid until", "still being tried", "self-test", "Connection refused", "lookup"] { assert!(!explain(e).contains(e), "{e}") }
         crate::lang::set_lang(0);
     }
 }
