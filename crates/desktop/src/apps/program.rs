@@ -49,8 +49,23 @@ fn nameless() -> std::io::Result<File> {
     }
 }
 
+/// KiB of memory that have to be available before one more program starts: room for that program, and for what is open to go on.
+const SPARE: u64 = 64 << 10;
+
+/// Is there too little memory for one more program? Where nobody says how much there is, there is enough.
+fn short_of_memory((used, total): (u64, u64)) -> bool { total > 0 && total - used < SPARE }
+
+/// When memory runs out the kernel ends the process that has most of it, counted in thousandths of all memory after adding
+/// this number. Without it that is the desktop, which holds a picture of every window, and all of them would close.
+/// Only once the program runs: before that it is a copy of the desktop, whose files in /proc belong to root.
+#[cfg(target_os = "linux")]
+fn goes_before_the_desktop(pid: u32) {
+    if let Err(e) = std::fs::write(format!("/proc/{pid}/oom_score_adj"), "500") { eprintln!("desktop: {pid} is not marked as the first to go: {e}") }
+}
+
 impl Hosted {
     pub fn start(p: &Program, name: &str, file: Option<&Path>) -> std::io::Result<Self> {
+        if short_of_memory(super::monitor::memory()) { return Err(std::io::Error::other(tr("memori hampir habis, tutup beberapa jendela dulu"))) }
         let (sock, theirs) = UnixStream::pair()?;
         sock.set_nonblocking(true)?;
         let pixels = nameless()?;
@@ -62,6 +77,7 @@ impl Hosted {
         // These two, and nothing else, are passed on.
         unsafe { c.pre_exec(move || { for fd in fds { if libc::fcntl(fd, libc::F_SETFD, 0) < 0 { return Err(std::io::Error::last_os_error()) } } Ok(()) }) };
         let child = c.spawn()?;
+        #[cfg(target_os = "linux")] goes_before_the_desktop(child.id());
         let mut r = Hosted { name: name.into(), child: Some(child), sock, file: pixels, canvas: Canvas::new(1, 1), size: (0, 0), inbox: Inbox::default(), out: VecDeque::new(), title: None, menus: vec![], unsaved: false,
             pending: false, asked: None, look: None, utc_offset: 0, clipboard: String::new(), gone: false };
         r.send(ToProgram::Hello { version: VERSION });
@@ -233,5 +249,14 @@ impl Drop for Hosted {
             let _ = c.kill();
             let _ = c.wait();
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test] fn one_more_program_needs_memory() {
+        assert!(super::short_of_memory((2_000_000 - 60_000, 2_000_000)));
+        assert!(!super::short_of_memory((2_000_000 - 70_000, 2_000_000)));
+        assert!(!super::short_of_memory((0, 0)));
     }
 }
