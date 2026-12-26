@@ -7,6 +7,11 @@ Named after the siger, the golden crown of Lampung in Indonesia.</p>
 
 <p align="center"><a href="#install">Install</a> · <a href="https://github.com/dypras666/SigerOS/wiki">Wiki</a> · <a href="LICENSE">MIT licence</a></p>
 
+<p align="center">
+<a href="https://www.bestpractices.dev/projects/18709/baseline-1"><img src="https://www.bestpractices.dev/projects/18709/baseline" alt="OpenSSF Baseline status"></a>
+<a href="https://api.reuse.software/info/github.com/dypras666/SigerOS"><img src="https://api.reuse.software/badge/github.com/dypras666/SigerOS" alt="REUSE status"></a>
+</p>
+
 > [!WARNING]
 > **SigerOS is alpha software and is not ready for production.** Do not use it for daily work, on a server, or with files you have no copy of.
 >
