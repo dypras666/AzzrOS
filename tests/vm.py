@@ -6,7 +6,7 @@
 That image is the normal one plus a serial console:
   ./build.sh vm "loglevel=4 console=tty0 console=ttyAMA0 panic=10" && mv build/sigeros-vm.img build/sigeros-test.img
 Pictures go to the directory given as the first argument. After it, name scenarios to run only those: fresh, session,
-upgrade, packages, clock and off (the two screen savers), and kernel, which is left out otherwise because it downloads about
+upgrade, packages, memory, clock and off (the two screen savers), and kernel, which is left out otherwise because it downloads about
 90 MB. They run at the same time, half a gigabyte of memory each; on a busy computer name one or two."""
 import io, json, os, re, shutil, socket, struct, subprocess, sys, tarfile, tempfile, threading, time, traceback
 
@@ -494,6 +494,49 @@ def packages(dir):
         vm.p.kill()
 
 
+def memory(dir):
+    """Programs until memory is full: the next one is refused, and when it does run out one program ends, not the desktop."""
+    hog = f"{dir}/hog"
+    # A Homebrew rustc does not have the targets that rustup installs.
+    subprocess.run(["rustup", "run", "stable", "rustc", "-O", "--target", "aarch64-unknown-linux-musl", "-C", "linker=rust-lld", "-o", hog, f"{ROOT}/tests/hog.rs"], check=True)
+    with open(hog, "rb") as f:
+        program = f.read()
+    entry = b"[Desktop Entry]\nType=Application\nName=Rakus\nExec=/usr/bin/rakus\n"
+    port = serve({"rakus.deb": deb("rakus", "1", [("usr/bin/rakus", program), ("usr/share/applications/rakus.desktop", entry)]), "five": bytes(5 << 20)})
+    vm = VM(dir)
+    try:
+        vm.console("sigeros", "Budi Santoso", "rahasia"); vm.login("budi", "rahasia", root=True)
+        vm.wait(r"net: \w+ has 10\.0\.2\.15")
+        c, o = vm.sh(f"wget http://10.0.2.2:{port}/rakus.deb -O /tmp/rakus.deb; dpkg -i --force-bad-verify /tmp/rakus.deb"); check("rakus 1 installed" in o, "a program that takes 16 MB is installed", o.strip()[-200:])
+        at = len(vm.log); vm.sh("kill " + vm.desktop())
+        vm.wait(r"desktop: 1280x800 ready", 15, at); time.sleep(1); vm.type("rahasia\n"); time.sleep(2)
+        desktop = vm.desktop()
+        def running():
+            return len(re.findall(r"(?m)^ *\d+ +[\d.]+ MB +/usr/bin/rakus", vm.sh("ps | grep /usr/bin/rakus")[1]))
+        def left():
+            return int(re.search(r"MemAvailable:\s+(\d+)", vm.sh("cat /proc/meminfo")[1])[1]) >> 10
+        n = 0
+        for _ in range(40):
+            vm.key("meta_l", "spc"); time.sleep(0.4); vm.type("rakus"); time.sleep(0.5); vm.key("ret"); time.sleep(1)
+            if running() == n:
+                break
+            n += 1
+        vm.shot("memory-1-refused"); check(n >= 10 and running() == n and left() < 64, "no further program opens when memory is almost full", f"{n} are open, {left()} MB left")
+        pid = re.search(r"(?m)^ *(\d+) +[\d.]+ MB +/usr/bin/rakus", vm.sh("ps | grep /usr/bin/rakus")[1])[1]
+        c, o = vm.sh(f"cat /proc/{pid}/oom_score_adj /proc/{desktop}/oom_score_adj"); check(o.split() == ["500", "0"], "programs are marked to go before the desktop", o.strip().replace("\n", " | "))
+        for i in range(30):
+            vm.sh(f"wget http://10.0.2.2:{port}/five -O /{'run' if i % 2 else 'tmp'}/five-{i}")
+            if running() < n:
+                break
+        time.sleep(1); vm.shot("memory-2-one-less"); now = running(); check(n - 2 <= now < n, "when it runs out a program ends", f"{now} of {n} are left")
+        check(vm.desktop() == desktop, "and the desktop stays")
+        vm.sh("rm /tmp/five-* /run/five-*"); vm.key("meta_l", "spc"); time.sleep(0.4); vm.type("rakus"); time.sleep(0.5); vm.key("ret"); time.sleep(1)
+        check(running() == now + 1, "a program opens again when there is room", f"{running()} are open, {left()} MB left")
+        vm.poweroff(); check(vm.p.returncode == 0, "power off")
+    finally:
+        vm.p.kill()
+
+
 def kernel_updates(dir):
     """An administrator who is not root replaces the kernel; the new one is kept only if it works."""
     vm = VM(dir)
@@ -584,8 +627,8 @@ def scenario(f):
     return run, None
 
 
-SCENARIOS = {"fresh": fresh, "session": session, "sharing": sharing, "upgrade": upgrade, "packages": packages, "clock": left_alone, "off": screen_off, "kernel": kernel_updates}
+SCENARIOS = {"fresh": fresh, "session": session, "sharing": sharing, "upgrade": upgrade, "packages": packages, "memory": memory, "clock": left_alone, "off": screen_off, "kernel": kernel_updates}
 if __name__ == "__main__":
-    together(*(scenario(SCENARIOS[n]) for n in sys.argv[2:] or ("fresh", "session", "sharing", "upgrade", "packages", "clock", "off")))
+    together(*(scenario(SCENARIOS[n]) for n in sys.argv[2:] or ("fresh", "session", "sharing", "upgrade", "packages", "memory", "clock", "off")))
     print("pictures in", OUT)
     sys.exit(failed)
